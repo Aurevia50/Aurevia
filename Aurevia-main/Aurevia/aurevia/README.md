@@ -163,24 +163,22 @@ npm run tools:verify
 
 The setup command checks the exact pinned runtime and npm 11.x, installs dependencies with `npm ci --include=dev`, generates Prisma Client, installs the Playwright-managed Chromium and available Linux system dependencies, validates the tool manifest and verifies a headless browser launch. Linux system libraries are installed only when root or passwordless sudo is available; otherwise setup prints the authorized manual command. To explicitly request Linux system dependencies, use `npm run setup -- --with-deps`. Firefox and WebKit are optional: `npm run browsers:install -- --all`.
 
-The repository-root `.devcontainer/devcontainer.json` pins Node.js 24.22.2, provides Docker CLI access in Codespaces, and runs the same setup command after creation. Opening a fresh download in a compatible Dev Container automatically installs the locked npm dependencies, Prisma Client, and Playwright Chromium. Rebuild the container after configuration changes. A regular ZIP does not contain machine-specific `node_modules`, browser binaries, Docker, or PostgreSQL; run `npm run setup` after installing the pinned Node.js runtime to restore the project-local tools. Git is needed for cloning and contribution workflows but not for a ZIP download. The PostgreSQL test image provides `psql` and `pg_isready`; host-installed PostgreSQL client utilities are not required.
+The repository-root `.devcontainer/devcontainer.json` uses a development image built from the exact Node.js 24.22.2 base and locked Playwright package, with Chromium, Linux dependencies, and Docker CLI access in Codespaces. Opening the repository in a compatible Dev Container installs the exact npm dependency graph and generates Prisma Client; `npm run tools:verify` checks that the image browser matches the locked Playwright package. Rebuild the image after changing the Node or Playwright versions. A regular ZIP does not contain machine-specific `node_modules`, browser binaries, Docker, or PostgreSQL; run `npm run setup` after installing the pinned Node.js runtime to restore the project-local tools. Git is needed for cloning and contribution workflows but not for a ZIP download. The PostgreSQL test image provides `psql` and `pg_isready`; host-installed PostgreSQL client utilities are not required.
 
-For transfers that should not reinstall the application dependencies, build and export the Docker image instead of transferring a source ZIP. The image contains the pinned Node.js runtime and installed npm dependencies; the recipient needs Docker Engine/Compose and must provide their own `.env` values. Build on a machine with the same CPU architecture as the recipient:
-
-```sh
-docker compose build app
-docker pull postgres:16-alpine
-docker save aurevia:local postgres:16-alpine | gzip -1 > aurevia-images.tar.gz
-```
-
-Transfer `aurevia-images.tar.gz` together with `docker-compose.yml`. On the destination, load both images and start without rebuilding:
+To create the pinned development image from a source checkout, run `npm run environment:build` before opening the repository in its Dev Container. The image requires several gigabytes of free Docker storage. For an offline transfer that preserves the installed runtime, npm tools, Chromium binaries, Linux libraries, and Git history, export the image and source bundle:
 
 ```sh
-docker load --input aurevia-images.tar.gz
-docker compose up --no-build
+npm run environment:export -- /path/to/transfer/aurevia
 ```
 
-The archive includes dependencies and the PostgreSQL image, but not Docker itself, `.env` configuration, or database contents. Keep secrets out of the archive and configure them separately on the destination. Source ZIP downloads still require `npm run setup`; browser binaries and development-only system tools are machine-specific and are not part of the production app image.
+This creates `aurevia.image.tar.gz` and `aurevia.source.bundle`. The exported image expands to about 5.3 GB; reserve at least 8 GB of free Docker storage for loading it and applying Dev Container features. Build/export on the same CPU architecture as the destination. On the destination, load the image and clone the Git bundle:
+
+```sh
+docker load --input aurevia.image.tar.gz
+git clone aurevia.source.bundle Aurevia
+```
+
+The image contains Node.js, npm dependencies, Prisma Client, Chromium, and its system libraries; opening the cloned project in the Dev Container uses this prebuilt image. The destination still needs Docker/Compose and must configure its own `.env` and database; neither secrets nor database contents are packaged. Private profile photos additionally require `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and the private `profile-avatars` bucket in the destination's server environment. Source-only transfers can rebuild the same tool versions using `npm run environment:build` or install project-local tools with `npm run setup`.
 
 Copy `.env.example` to `.env` without overwriting an existing local file (`cp -n .env.example .env` on Linux/macOS/WSL2) and configure only local development values. Use a disposable local PostgreSQL database; never use production database URLs or credentials in local setup, tests, or builds. Setup does not read or require production credentials and does not run database migrations. Configure application integrations only when needed.
 

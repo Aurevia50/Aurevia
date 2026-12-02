@@ -160,8 +160,8 @@
     {
       "Tool": "Docker Engine and Compose",
       "Version": "Docker Engine 20.10+ and Docker Compose v2+",
-      "Purpose": "Runs the disposable loopback-only PostgreSQL database for isolated Playwright tests and optional local services.",
-      "Installation": "Install Docker Desktop or Docker Engine with the Compose v2 plugin from the official Docker source; Codespaces uses the configured Docker-outside-of-Docker feature.",
+      "Purpose": "Builds and runs the transferable development image and disposable loopback-only PostgreSQL database for isolated Playwright tests.",
+      "Installation": "Install Docker Desktop or Docker Engine with the Compose v2 plugin from the official Docker source; use npm run environment:build to create the pinned development image. Codespaces uses the configured Docker-outside-of-Docker feature.",
       "Verification": "docker --version, docker compose version, and docker info",
       "Required/Optional": "Optional generally; required for isolated E2E and Compose workflows",
       "Environment": "Local development, Codespaces, development container, CI"
