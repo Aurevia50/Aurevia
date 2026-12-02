@@ -40,7 +40,7 @@ if [[ "$image_revision" != "$revision" ]]; then
 fi
 
 docker save "$image_tag" | gzip -1 > "$image_temporary"
-git -C "$repo_root" bundle create "$bundle_temporary" --all
+git -C "$repo_root" bundle create "$bundle_temporary" --branches --tags
 git -C "$repo_root" bundle verify "$bundle_temporary"
 
 mv "$image_temporary" "$image_archive"
