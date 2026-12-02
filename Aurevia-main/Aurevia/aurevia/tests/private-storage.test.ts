@@ -51,7 +51,7 @@ describe('private Storage ownership and upload validation',()=>{
 			}
 			if(url.endsWith('/storage/v1/bucket')&&init?.method==='POST'){
 				const body=JSON.parse(String(init.body));
-				expect(body).toEqual({id:'profile-avatars',name:'profile-avatars',public:false,fileSizeLimit:5*1024*1024});
+				expect(body).toEqual({id:'profile-avatars',name:'profile-avatars',public:false,file_size_limit:5*1024*1024});
 				const headers=new Headers(init.headers);
 				expect(headers.get('authorization')).toBe('Bearer server-only-test-key');
 				bucketExists=true;

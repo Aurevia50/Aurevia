@@ -125,7 +125,7 @@ async function verifyPrivateBucket(config:StorageConfiguration,bucket:string){
 					method:'POST',
 					cache:'no-store',
 					signal:AbortSignal.timeout(5_000),
-					body:JSON.stringify({id:bucket,name:bucket,public:false,fileSizeLimit:areaConfig.maxBytes}),
+					body:JSON.stringify({id:bucket,name:bucket,public:false,file_size_limit:areaConfig.maxBytes}),
 				},'application/json');
 			}catch{throw new PrivateStorageError('Private storage bucket could not be created.',503)}
 			if(!createResponse.ok&&createResponse.status!==409)throw new PrivateStorageError(`Private storage bucket could not be created (HTTP ${createResponse.status}).`,503);
