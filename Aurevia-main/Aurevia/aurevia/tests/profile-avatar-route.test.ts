@@ -90,6 +90,22 @@ describe('profile avatar upload',()=>{
 		expect(mocks.createNotification).toHaveBeenCalled();
 	});
 
+	it('allows an administrator to persist their private avatar',async()=>{
+		mocks.getServerSession.mockResolvedValue({user:{id:'admin-1',role:'ADMIN'}});
+		mocks.findUnique.mockResolvedValue({avatarKey:'admin-1/previous-avatar.webp'});
+		mocks.createPrivateObjectKey.mockReturnValue('admin-1/new-avatar.webp');
+		const form=new FormData();
+		form.set('file',new File([PNG.sync.write(new PNG({width:1,height:1}))],'avatar.png',{type:'image/png'}));
+
+		const response=await POST(new Request('https://aurevia.test/api/profile/avatar',{method:'POST',body:form}));
+
+		expect(response.status).toBe(201);
+		expect(mocks.uploadPrivateObject).toHaveBeenCalledWith('avatar','admin-1','admin-1/new-avatar.webp',expect.any(Buffer),'image/webp');
+		expect(mocks.updateMany).toHaveBeenCalledWith({where:{id:'admin-1',avatarKey:'admin-1/previous-avatar.webp'},data:{avatarKey:'admin-1/new-avatar.webp'}});
+		expect(mocks.deletePrivateObject).toHaveBeenCalledWith('avatar','admin-1','admin-1/previous-avatar.webp');
+		expect(mocks.createNotification).not.toHaveBeenCalled();
+	});
+
 	it('rejects image data that only matches a supported file signature',async()=>{
 		const form=new FormData();
 		form.set('file',new File([Uint8Array.of(137,80,78,71,13,10,26,10)],'avatar.png',{type:'image/png'}));
