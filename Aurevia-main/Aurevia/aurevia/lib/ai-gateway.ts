@@ -49,17 +49,20 @@ function selectedProvider():AiProvider{
 }
 
 function modelFor(provider:AiProvider){
-	const configured=process.env.AI_MODEL?.trim();
-	if(configured)return configured;
-	if(provider==='openai')return 'gpt-4o-mini';
-	return provider==='openrouter'?'openrouter/free':provider==='gemini'?'gemini-2.0-flash':'llama-3.1-8b-instant';
+	if(provider===selectedProvider()){
+		const configured=process.env.AI_MODEL?.trim();
+		if(configured)return configured;
+	}
+	if(provider==='openai')return provider===selectedProvider()?'gpt-4o-mini':'';
+	if(provider==='openrouter')return process.env.OPENROUTER_FREE_MODEL?.trim()||'openrouter/free';
+	return process.env[provider==='gemini'?'GEMINI_FREE_MODEL':'GROQ_FREE_MODEL']?.trim()||'';
 }
 
 async function configuredAvailableBackups(){
 	const allowed=new Set((process.env.AI_FREE_MODEL_ALLOWLIST||'').split(',').map(value=>value.trim()).filter(Boolean));
-	const requested=(process.env.AI_BACKUP_PROVIDERS||'').split(',').map(value=>value.trim().toLowerCase()).filter((value):value is AiProvider=>value==='gemini'||value==='groq');
+	const requested=(process.env.AI_BACKUP_PROVIDERS||'').split(',').map(value=>value.trim().toLowerCase()).filter((value):value is AiProvider=>value==='openrouter'||value==='gemini'||value==='groq');
 	const available=await Promise.all(requested.map(async provider=>({provider,configured:Boolean(await resolvedProviderKey(provider))})));
-	return available.filter(({provider,configured})=>configured&&allowed.has(`${provider}:${process.env[provider==='gemini'?'GEMINI_FREE_MODEL':'GROQ_FREE_MODEL']?.trim()||''}`)).map(({provider})=>provider);
+	return available.filter(({provider,configured})=>configured&&(provider==='openrouter'||[...allowed].some(model=>model.startsWith(`${provider}:`)))).map(({provider})=>provider);
 }
 
 function usageFrom(value:unknown):AiUsage{
@@ -137,8 +140,23 @@ function approvedFreeModel(provider:AiProvider,models:ProviderModel[],configured
 		return models.some(model=>model.id===configuredModel&&model.free);
 	}
 	const allowlist=new Set((process.env.AI_FREE_MODEL_ALLOWLIST||'').split(',').map(value=>value.trim()).filter(Boolean));
-	const explicitModel=process.env[provider==='gemini'?'GEMINI_FREE_MODEL':'GROQ_FREE_MODEL']?.trim()||'';
-	return Boolean(explicitModel&&configuredModel===explicitModel&&allowlist.has(`${provider}:${explicitModel}`)&&models.some(model=>model.id===explicitModel));
+	return Boolean(configuredModel&&allowlist.has(`${provider}:${configuredModel}`)&&models.some(model=>model.id===configuredModel));
+}
+
+function approvedModel(provider:AiProvider,models:ProviderModel[],configuredModel:string){
+	if(approvedFreeModel(provider,models,configuredModel))return configuredModel;
+	if(provider==='openrouter'&&models.some(model=>model.free))return 'openrouter/free';
+	if(provider==='gemini'||provider==='groq'){
+		const allowlist=new Set((process.env.AI_FREE_MODEL_ALLOWLIST||'').split(',').map(value=>value.trim()).filter(Boolean));
+		return models.find(model=>allowlist.has(`${provider}:${model.id}`))?.id||'';
+	}
+	return '';
+}
+
+function eligibleModelCount(provider:AiProvider,models:ProviderModel[]){
+	if(provider==='openrouter')return models.filter(model=>model.free).length;
+	const allowlist=new Set((process.env[provider==='openai'?'OPENAI_MODEL_ALLOWLIST':'AI_FREE_MODEL_ALLOWLIST']||'').split(',').map(value=>value.trim()).filter(Boolean));
+	return models.filter(model=>allowlist.has(`${provider}:${model.id}`)).length;
 }
 
 function openAiCompatibleMessages(messages:AiMessage[]){return messages.map(({role,content})=>({role,content}));}
@@ -154,6 +172,9 @@ function completionCacheKey(messages:AiMessage[],options:z.infer<typeof optionsS
 		model:modelFor(selectedProvider()),
 		backups:process.env.AI_BACKUP_PROVIDERS||'',
 		allowlist:process.env.AI_FREE_MODEL_ALLOWLIST||'',
+		openrouterModel:process.env.OPENROUTER_FREE_MODEL||'',
+		geminiModel:process.env.GEMINI_FREE_MODEL||'',
+		groqModel:process.env.GROQ_FREE_MODEL||'',
 	})).digest('hex');
 }
 
@@ -229,11 +250,12 @@ export async function aiChat(input:unknown,optionsInput:unknown={}):Promise<AiRe
 	const providers=[primary,...(await configuredAvailableBackups()).filter(provider=>provider!==primary)];
 	let lastError:unknown;
 	for(const provider of providers){
-		const model=provider===primary?primaryModel:process.env[provider==='gemini'?'GEMINI_FREE_MODEL':'GROQ_FREE_MODEL']?.trim()||'';
+		const requestedModel=provider===primary?primaryModel:modelFor(provider);
 		const startedAt=Date.now();
 		try{
 			const models=await listModels(provider);
-			if(!approvedFreeModel(provider,models,model))throw new AiGatewayError(`No approved free model is currently available for ${provider}.`,'NO_FREE_MODEL',503);
+			const model=approvedModel(provider,models,requestedModel);
+			if(!model)throw new AiGatewayError(`No approved free model is currently available for ${provider}.`,'NO_FREE_MODEL',503);
 			let result:ProviderResponse;
 			try{result=await sendRequest(provider,model,messages,options);}
 			catch(error){
@@ -252,7 +274,7 @@ export async function aiChat(input:unknown,optionsInput:unknown={}):Promise<AiRe
 		}catch(error){
 			lastError=error;
 			const code=error instanceof AiGatewayError?error.code:'PROVIDER_UNAVAILABLE';
-			await recordUsage(provider,model,options.service||'unspecified',options.actorId,{promptTokens:null,completionTokens:null,totalTokens:null},Date.now()-startedAt,'FAILED',code);
+			await recordUsage(provider,requestedModel,options.service||'unspecified',options.actorId,{promptTokens:null,completionTokens:null,totalTokens:null},Date.now()-startedAt,'FAILED',code);
 			if(code==='NOT_CONFIGURED'&&provider===primary)continue;
 			if(code==='NO_FREE_MODEL'||code==='RATE_LIMITED'||code==='PROVIDER_UNAVAILABLE')continue;
 			throw error;
@@ -267,14 +289,25 @@ export async function getAiEngineStatus(){
 	const providers:Array<AiProvider>=['openai','openrouter','gemini','groq'];
 	const results=await Promise.all(providers.map(async provider=>{
 		const key=await resolvedProviderKey(provider);
-		if(!key)return {provider,status:'MISSING_CREDENTIALS' as const,model:provider===primary?modelFor(provider):null,availableModels:0};
+		if(!key)return {provider,status:'MISSING_CREDENTIALS' as const,model:provider===primary?modelFor(provider):null,availableModels:0,detail:'No server-side provider credential is configured.'};
 		try{
 			const models=await listModels(provider);
-			const configuredModel=provider===primary?modelFor(provider):process.env[provider==='gemini'?'GEMINI_FREE_MODEL':'GROQ_FREE_MODEL']?.trim()||'';
-			const approved=Boolean(configuredModel&&approvedFreeModel(provider,models,configuredModel));
-			const available=provider==='openrouter'?models.filter(model=>model.free).length:models.length;
-			return {provider,status:approved?'CONNECTED' as const:available?'CONFIGURATION_REQUIRED' as const:'PROVIDER_UNAVAILABLE' as const,model:configuredModel||null,availableModels:available};
-		}catch(error){return {provider,status:error instanceof AiGatewayError&&error.code==='RATE_LIMITED'?'PROVIDER_UNAVAILABLE' as const:'CONNECTION_FAILED' as const,model:provider===primary?modelFor(provider):null,availableModels:0};}
+			const configuredModel=modelFor(provider);
+			const selectedModel=approvedModel(provider,models,configuredModel);
+			const available=eligibleModelCount(provider,models);
+			const detail=selectedModel
+				?`Approved eligible model ${selectedModel} is available.`
+				:!models.length?'No models are available from this provider.'
+					:provider==='openai'
+						?`Set AI_MODEL to a provider model ID and add openai:<model-id> to OPENAI_MODEL_ALLOWLIST.`
+						:provider==='openrouter'
+							?'No free-priced models are available; paid models will not be used.'
+							:`Set ${provider==='gemini'?'GEMINI_FREE_MODEL':'GROQ_FREE_MODEL'} and add ${provider}:<model-id> to AI_FREE_MODEL_ALLOWLIST.`;
+			return {provider,status:selectedModel?'CONNECTED' as const:models.length?'CONFIGURATION_REQUIRED' as const:'PROVIDER_UNAVAILABLE' as const,model:selectedModel||configuredModel||null,availableModels:available,detail};
+		}catch(error){
+			const rateLimited=error instanceof AiGatewayError&&error.code==='RATE_LIMITED';
+			return {provider,status:rateLimited?'PROVIDER_UNAVAILABLE' as const:'CONNECTION_FAILED' as const,model:provider===primary?modelFor(provider):null,availableModels:0,detail:rateLimited?'Provider catalog check is rate limited.':'Provider catalog authentication or availability check failed.'};
+		}
 	}));
 	const active=results.find(result=>result.provider===primary);
 	const requestedBackups=new Set((process.env.AI_BACKUP_PROVIDERS||'').split(',').map(value=>value.trim().toLowerCase()));
