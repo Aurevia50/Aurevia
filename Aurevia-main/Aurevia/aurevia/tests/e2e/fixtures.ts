@@ -68,7 +68,7 @@ export async function loginAs(page:Page,email:string,password:string,options:{ac
 	try{
 		await page.goto(administrator?'/admin/login':'/login');
 		await waitForStartup(page);
-		await page.getByLabel(administrator?'Admin username or email':'Email address').fill(email);
+		await page.locator('input[name="username"]').fill(email);
 		const passwordInput=page.getByLabel(administrator?'Admin password':'Password',{exact:true});
 		await passwordInput.fill(password);
 		if(options.secondFactorCode!==undefined){

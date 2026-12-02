@@ -2504,7 +2504,7 @@ test('DEMO trading supports cash-backed buy and owned-unit sell execution',async
 		const order=await orderResponse.json();
 		expect(order.status).toBe('FILLED');
 		expect(order.executions).toHaveLength(1);
-		await tradePage.getByRole('button',{name:'Sell',exact:true}).click();
+		await tradePage.getByRole('group',{name:'Order side'}).getByRole('button',{name:'Sell',exact:true}).click();
 		const sellResponsePromise=tradePage.waitForResponse(response=>response.url().endsWith('/api/orders')&&response.request().method()==='POST');
 		await tradePage.getByRole('button',{name:'Place SELL order'}).click();
 		await expect(tradePage.locator('.trade-message')).toContainText('Order filled.');
