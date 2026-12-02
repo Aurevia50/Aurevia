@@ -3701,6 +3701,7 @@ test('REAL withdrawal requests reserve balance until an attested payout debits o
 	try{
 		const adminPage=await adminContext.newPage();
 		const reviewerPage=await reviewerContext.newPage();
+		await loginAs(page,isolated.email,isolated.password);
 		await selectAccountMode(page,'REAL');
 		await loginAs(reviewerPage,fixture('REVIEWER_EMAIL'),fixture('REVIEWER_PASSWORD'));
 		const walletBefore=await page.request.get('/api/wallet').then(response=>response.json());
@@ -3730,8 +3731,6 @@ test('REAL withdrawal requests reserve balance until an attested payout debits o
 		});
 		expect(Number((await page.request.get('/api/wallet').then(response=>response.json())).balance)).toBe(30590);
 
-		await loginAs(page,isolated.email,isolated.password);
-		await selectAccountMode(page,'REAL');
 		const withdrawalKey=randomUUID();
 		const withdrawalPayload={type:'WITHDRAWAL',amount:30000,currency:'USD',withdrawalDestinationId:destination.id,destinationConfirmed:true};
 		const unauthorizedSubmission=await page.request.post('/api/wallet',{
