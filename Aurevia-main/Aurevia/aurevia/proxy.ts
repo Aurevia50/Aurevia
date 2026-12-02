@@ -18,7 +18,7 @@ export default withAuth(function middleware(request:NextRequestWithAuth){
 			return NextResponse.json({error:'Invalid mutation request.'},{status:!isAllowedMutationOrigin(request)?403:413});
 		}
 	}
-	if(pathname==='/admin/login')return role==='ADMIN'?NextResponse.redirect(new URL('/admin',request.url)):NextResponse.next();
+	if(pathname==='/admin/login')return NextResponse.next();
 	if(pathname.startsWith('/admin')){
 		if(role==='ADMIN')return NextResponse.next();
 		if(role==='USER')return NextResponse.redirect(new URL('/dashboard',request.url));
@@ -26,8 +26,7 @@ export default withAuth(function middleware(request:NextRequestWithAuth){
 		loginUrl.searchParams.set('callbackUrl',destination);
 		return NextResponse.redirect(loginUrl);
 	}
-	if(role==='ADMIN'&&!pathname.startsWith('/api/'))return NextResponse.redirect(new URL('/admin',request.url));
-	if(role==='USER'&&pathname==='/login')return NextResponse.redirect(new URL('/dashboard',request.url));
+	if(role==='ADMIN'&&!pathname.startsWith('/api/')&&pathname!=='/login')return NextResponse.redirect(new URL('/admin',request.url));
 	if(isProtectedRoute(pathname)&&role!=='USER'){
 		const loginUrl=new URL('/login',request.url);
 		loginUrl.searchParams.set('callbackUrl',destination);

@@ -48,17 +48,24 @@ describe('admin route middleware',()=>{
 		expect(response?.headers.get('location')).toBe(`https://aurevia.test/login?callbackUrl=${encodeURIComponent(pathname)}`);
 	});
 
-	it('sends an administrator away from the user sign-in page',async()=>{
+	it('allows an administrator to reach user sign-in so the browser can revalidate the session',async()=>{
 		const response=await middleware(request('/login','ADMIN'),{} as never);
 
-		expect(response?.status).toBe(307);
-		expect(response?.headers.get('location')).toBe('https://aurevia.test/admin');
+		expect(response?.status).toBe(200);
+		expect(response?.headers.get('location')).toBeNull();
 	});
 
-	it('sends an authenticated user away from the user sign-in page',async()=>{
+	it('allows a user to reach sign-in so revoked sessions can reauthenticate',async()=>{
 		const response=await middleware(request('/login','USER'),{} as never);
 
-		expect(response?.status).toBe(307);
-		expect(response?.headers.get('location')).toBe('https://aurevia.test/dashboard');
+		expect(response?.status).toBe(200);
+		expect(response?.headers.get('location')).toBeNull();
+	});
+
+	it('allows an administrator to reauthenticate from a stale admin token',async()=>{
+		const response=await middleware(request('/admin/login','ADMIN'),{} as never);
+
+		expect(response?.status).toBe(200);
+		expect(response?.headers.get('location')).toBeNull();
 	});
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
+import {useSession} from 'next-auth/react';
 import {
 	CandlestickSeries,ColorType,CrosshairMode,HistogramSeries,LineSeries,LineStyle,createChart,
 	type IChartApi,type IPriceLine,type ISeriesApi,type UTCTimestamp,
@@ -8,13 +9,16 @@ import {
 import {CHART_TIMEFRAMES,TIMEFRAMES,type MarketCandle,type MarketQuote,type TimeframeId,isMarketExecutionQuoteSource} from '@/lib/live-market';
 import {chartIntervalSeconds,normalizeChartCandles,updateChartCandle,type ChartCandle} from '@/lib/chart-candles';
 import {readChartTheme} from '@/lib/chart-theme';
+import {getOrCreateDeviceId,readWorkspaceState,workspaceStorageKey,writeWorkspaceState} from '@/lib/workspace-persistence';
 import './live-price-chart.css';
 
 type CandleSeries=ISeriesApi<'Candlestick'>;
 type LineSeriesApi=ISeriesApi<'Line'>;
 type IndicatorValue={time:number;value:number};
 
-export default function LivePriceChart({candles,quote,timeframe,interval,loading,error,source,ariaLabel,allowSimulatedHistory=false,quoteOnly=false,onTimeframeChange,onBuy,onSell}:{candles:MarketCandle[];quote?:MarketQuote;timeframe:TimeframeId;interval?:string;loading:boolean;error:string;source?:string;ariaLabel?:string;allowSimulatedHistory?:boolean;quoteOnly?:boolean;onTimeframeChange:(timeframe:TimeframeId)=>void;onBuy?:()=>void;onSell?:()=>void}){
+export default function LivePriceChart({candles,quote,timeframe,interval,loading,error,source,allowSimulatedHistory=false,quoteOnly=false,onTimeframeChange,onBuy,onSell}:{candles:MarketCandle[];quote?:MarketQuote;timeframe:TimeframeId;interval?:string;loading:boolean;error:string;source?:string;allowSimulatedHistory?:boolean;quoteOnly?:boolean;onTimeframeChange:(timeframe:TimeframeId)=>void;onBuy?:()=>void;onSell?:()=>void}){
+	const {data:session}=useSession();
+	const userId=session?.user?.id;
 	const wrap=useRef<HTMLDivElement>(null);
 	const host=useRef<HTMLDivElement>(null);
 	const chartRef=useRef<IChartApi|null>(null);
@@ -33,6 +37,13 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 	const candlesRef=useRef<ChartCandle[]>([]);
 	const renderedCandlesRef=useRef<ChartCandle[]>([]);
 	const autoFollowRef=useRef(true);
+	const restoredWorkspaceUser=useRef('');
+	const pendingWorkspaceTimeframe=useRef<TimeframeId|null>(null);
+	const workspaceKeyRef=useRef('');
+	const restoredViewKey=useRef('');
+	const viewSaveTimer=useRef<number|undefined>(undefined);
+	const [workspaceKey,setWorkspaceKey]=useState('');
+	const [workspaceReady,setWorkspaceReady]=useState(false);
 	const [showAverages,setShowAverages]=useState(false);
 	const [showRsi,setShowRsi]=useState(false);
 	const [showMacd,setShowMacd]=useState(false);
@@ -53,6 +64,70 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 	const [hovered,setHovered]=useState<ChartCandle|null>(null);
 	const [currentCandle,setCurrentCandle]=useState<ChartCandle|null>(null);
 	const [now,setNow]=useState<number|null>(null);
+
+	useEffect(()=>{
+		if(!userId){
+			restoredWorkspaceUser.current='';
+			pendingWorkspaceTimeframe.current=null;
+			workspaceKeyRef.current='';
+			restoredViewKey.current='';
+			setWorkspaceKey('');
+			setWorkspaceReady(true);
+			return;
+		}
+		if(restoredWorkspaceUser.current===userId)return;
+		restoredWorkspaceUser.current=userId;
+		setWorkspaceReady(false);
+		pendingWorkspaceTimeframe.current=null;
+		try{
+			const key=workspaceStorageKey(getOrCreateDeviceId(),userId);
+			const saved=readWorkspaceState(localStorage,key);
+			workspaceKeyRef.current=key;
+			setWorkspaceKey(key);
+			if(saved?.timeframe&&saved.timeframe!==timeframe){
+				pendingWorkspaceTimeframe.current=saved.timeframe;
+				onTimeframeChange(saved.timeframe);
+			}
+			if(saved?.chartDisplay){
+				setShowAverages(saved.chartDisplay.movingAverages);
+				setShowRsi(saved.chartDisplay.rsi);
+				setShowMacd(saved.chartDisplay.macd);
+				setShowVolume(saved.chartDisplay.volume);
+				setAutoFollow(saved.chartDisplay.autoFollow);
+				autoFollowRef.current=saved.chartDisplay.autoFollow;
+			}
+		}catch(error){
+			console.warn('Chart timeframe preference could not be restored.',error instanceof Error?error.name:'UnknownError');
+		}finally{
+			setWorkspaceReady(true);
+		}
+	},[onTimeframeChange,timeframe,userId]);
+
+	useEffect(()=>{
+		if(!workspaceReady||!workspaceKey)return;
+		if(pendingWorkspaceTimeframe.current){
+			if(timeframe!==pendingWorkspaceTimeframe.current)return;
+			pendingWorkspaceTimeframe.current=null;
+		}
+		try{
+			const saved=readWorkspaceState(localStorage,workspaceKey);
+			writeWorkspaceState(localStorage,workspaceKey,{...saved,timeframe});
+		}catch(error){
+			console.warn('Chart timeframe preference could not be saved.',error instanceof Error?error.name:'UnknownError');
+		}
+	},[timeframe,workspaceKey,workspaceReady]);
+
+	useEffect(()=>{
+		if(!workspaceReady||!workspaceKey)return;
+		try{
+			const saved=readWorkspaceState(localStorage,workspaceKey);
+			writeWorkspaceState(localStorage,workspaceKey,{...saved,chartDisplay:{
+				movingAverages:showAverages,rsi:showRsi,macd:showMacd,volume:showVolume,autoFollow,
+			}});
+		}catch(error){
+			console.warn('Chart display preferences could not be saved.',error instanceof Error?error.name:'UnknownError');
+		}
+	},[autoFollow,showAverages,showMacd,showRsi,showVolume,workspaceKey,workspaceReady]);
 
 	const providerHistory=!!source&&isMarketExecutionQuoteSource(source)&&source!=='Aurevia Internal';
 	const simulatedHistory=allowSimulatedHistory&&(source==='Aurevia Internal'||source==='Aurevia DEMO');
@@ -158,7 +233,21 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 				setAutoFollow(nearLatest);
 			}
 		};
+		const onVisibleTimeRangeChange:Parameters<ReturnType<IChartApi['timeScale']>['subscribeVisibleTimeRangeChange']>[0]=range=>{
+			const key=workspaceKeyRef.current;
+			if(!range||!key||typeof range.from!=='number'||typeof range.to!=='number'||range.from>=range.to)return;
+			window.clearTimeout(viewSaveTimer.current);
+			viewSaveTimer.current=window.setTimeout(()=>{
+				try{
+					const saved=readWorkspaceState(localStorage,key);
+					writeWorkspaceState(localStorage,key,{...saved,chartView:{timeframe:currentTimeframe.current,from:range.from as number,to:range.to as number}});
+				}catch(error){
+					console.warn('Chart view range could not be saved.',error instanceof Error?error.name:'UnknownError');
+				}
+			},350);
+		};
 		chart.timeScale().subscribeVisibleLogicalRangeChange(onVisibleRangeChange);
+		chart.timeScale().subscribeVisibleTimeRangeChange(onVisibleTimeRangeChange);
 		const updateTheme=()=>{
 			const next=readChartTheme();
 			chart.applyOptions({
@@ -182,6 +271,8 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 			chart.unsubscribeCrosshairMove(crosshairHandler);
 			chart.unsubscribeClick(clickHandler);
 			chart.timeScale().unsubscribeVisibleLogicalRangeChange(onVisibleRangeChange);
+			chart.timeScale().unsubscribeVisibleTimeRangeChange(onVisibleTimeRangeChange);
+			window.clearTimeout(viewSaveTimer.current);
 			chart.remove();
 			chartRef.current=null;
 			candleSeries.current=null;
@@ -218,6 +309,28 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 			chartRef.current.timeScale().scrollToRealTime();
 		}
 	},[displayCandles,timeframe,loading,error,showVolume]);
+
+	useEffect(()=>{
+		if(!workspaceReady||!workspaceKey||!displayCandles.length||!chartRef.current)return;
+		const restoreKey=`${workspaceKey}:${timeframe}`;
+		if(restoredViewKey.current===restoreKey)return;
+		restoredViewKey.current=restoreKey;
+		try{
+			const saved=readWorkspaceState(localStorage,workspaceKey);
+			if(saved?.chartView?.timeframe!==timeframe)return;
+			const first=displayCandles[0].time;
+			const last=displayCandles[displayCandles.length-1].time;
+			const from=Math.max(first,saved.chartView.from);
+			const to=Math.min(last,saved.chartView.to);
+			if(to<=from)return;
+			window.clearTimeout(viewSaveTimer.current);
+			chartRef.current.timeScale().setVisibleRange({from:from as UTCTimestamp,to:to as UTCTimestamp});
+			autoFollowRef.current=false;
+			setAutoFollow(false);
+		}catch(error){
+			console.warn('Chart view range could not be restored.',error instanceof Error?error.name:'UnknownError');
+		}
+	},[displayCandles,timeframe,workspaceKey,workspaceReady]);
 
 	useEffect(()=>{
 		const chart=chartRef.current;
@@ -433,7 +546,7 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 					</div>
 				:<div className="live-chart-readout-values"><span>{loading?'Loading chart…':unavailableMessage||'OHLC values unavailable'}</span></div>}
 		</div>
-		<div className={`live-chart-canvas ${drawingEnabled?'is-drawing':''}`} style={isFullscreen?{minHeight:0,flex:1}:{height:'clamp(280px, 42vh, 390px)',minHeight:280}} ref={host} role={chartHistoryAvailable?'img':undefined} aria-label={chartHistoryAvailable?(quoteOnly?'Latest provider quote marker; historical candles unavailable':ariaLabel||'Interactive live market candlestick and volume chart'):undefined} aria-hidden={!chartHistoryAvailable}/>
+		<div className={`live-chart-canvas ${drawingEnabled?'is-drawing':''}`} style={isFullscreen?{minHeight:0,flex:1}:{height:'clamp(280px, 42vh, 390px)',minHeight:280}} ref={host} aria-hidden={!chartHistoryAvailable}/>
 		{(showRsi||showMacd)&&<div className="live-chart-indicators">
 			{showRsi&&<IndicatorPanel title="RSI 14" values={rsiValues} fixedRange={[0,100]} lastValue={rsiValues.at(-1)?.value}/>}
 			{showMacd&&<IndicatorPanel title="MACD 12 · 26 · 9" values={macdValues} lastValue={macdValues.at(-1)?.value}/>}

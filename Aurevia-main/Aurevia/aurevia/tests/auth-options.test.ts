@@ -414,15 +414,45 @@ describe('database-backed session validation',()=>{
 		return callback;
 	};
 
-	it('reuses a recently validated JWT without querying the database on every request',async()=>{
+	it('revalidates a recently validated JWT so revoked sessions are rejected immediately',async()=>{
+		authMocks.queryRaw.mockResolvedValue([{
+			id:'user-1',
+			name:'User',
+			email:'user@example.invalid',
+			role:'USER',
+			status:'ACTIVE',
+			accountMode:'DEMO',
+			activeSessionId:null,
+			activeSessionUpdatedAt:null,
+			securitySessionId:'security-session-1',
+			securitySessionLastActivityAt:new Date(),
+		}]);
 		const token={id:'user-1',name:'User',email:'user@example.invalid',role:'USER',accountMode:'DEMO',sessionId:'opaque-token',authValidatedAt:Date.now()-1_000};
 
 		await expect(jwtCallback()({token} as never)).resolves.toMatchObject({
 			id:'user-1',role:'USER',accountMode:'DEMO',sessionId:'opaque-token',
-			authValidatedAt:token.authValidatedAt,
 		});
-		expect(authMocks.queryRaw).not.toHaveBeenCalled();
+		expect(authMocks.queryRaw).toHaveBeenCalledOnce();
 		expect(authMocks.securitySessionFindFirst).not.toHaveBeenCalled();
+	});
+
+	it('invalidates a JWT as soon as its server session is revoked',async()=>{
+		authMocks.queryRaw.mockResolvedValue([{
+			id:'user-1',
+			name:'User',
+			email:'user@example.invalid',
+			role:'USER',
+			status:'ACTIVE',
+			accountMode:'DEMO',
+			activeSessionId:null,
+			activeSessionUpdatedAt:null,
+			securitySessionId:null,
+			securitySessionLastActivityAt:null,
+		}]);
+		const token={id:'user-1',name:'User',email:'user@example.invalid',role:'USER',accountMode:'DEMO',sessionId:'opaque-token',authValidatedAt:Date.now()};
+
+		await expect(jwtCallback()({token} as never)).resolves.toMatchObject({id:'',role:undefined,sessionId:undefined});
+		expect(authMocks.queryRaw).toHaveBeenCalledOnce();
 	});
 
 	it('revalidates session updates even when the previous database check was recent',async()=>{

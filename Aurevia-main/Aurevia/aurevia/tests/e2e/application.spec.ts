@@ -1512,6 +1512,8 @@ test('watchlists persist across refresh and remain isolated between accounts',as
 	await expect(page.locator('#watchlist-select option',{hasText:'User A private list'})).toHaveCount(1);
 	await expect(page.locator('.live-watch-row').filter({hasText:'AAPL'})).toBeVisible();
 
+	const installDialog=page.getByRole('dialog',{name:'Install Aurevia App'});
+	if(await installDialog.isVisible())await installDialog.getByRole('button',{name:'Not now'}).click();
 	await logout(page);
 	await loginAs(page,fixture('LEGACY_USER_EMAIL'),fixture('LEGACY_USER_PASSWORD'));
 	await page.goto('/markets');
@@ -2212,6 +2214,49 @@ test('an unconfirmed trade cannot be submitted again before checking order histo
 	await expect(page.getByRole('button',{name:'Reload and check order status'})).toBeVisible();
 	await expect(placeOrder).toBeDisabled();
 	expect(submitCount).toBe(1);
+});
+
+test('trade chart restores its device-specific timeframe and display preferences after refresh',async({page})=>{
+	await loginAs(page,fixture('USER_EMAIL'),fixture('USER_PASSWORD'));
+	await page.goto('/trade');
+	await waitForStartup(page);
+
+	const timeframe=page.getByRole('button',{name:'15m',exact:true});
+	await expect(timeframe).toBeVisible();
+	await timeframe.click();
+	await page.getByRole('button',{name:'Settings'}).click();
+	const volume=page.getByRole('checkbox',{name:'Show volume'});
+	await volume.uncheck();
+
+	await page.reload();
+	await waitForStartup(page);
+	await expect(page.getByRole('button',{name:'15m',exact:true})).toHaveAttribute('aria-pressed','true');
+	await page.getByRole('button',{name:'Settings'}).click();
+	await expect(page.getByRole('checkbox',{name:'Show volume'})).not.toBeChecked();
+});
+
+test('dashboard layout preferences synchronize across authenticated devices',async({browser,page})=>{
+	const user=await createIsolatedDemoUser('workspace-layout-sync');
+	await loginAs(page,user.email,user.password);
+	await page.goto('/dashboard');
+	await expect(page.getByLabel('Dashboard layout')).toBeVisible();
+	await page.getByLabel('Dashboard layout').selectOption('chart-focus');
+	await expect.poll(async()=>{
+		const response=await page.request.get('/api/account/workspace-preferences');
+		if(!response.ok())return false;
+		const snapshot=await response.json();
+		return snapshot.state?.synced?.tradingLayout==='chart-focus';
+	},{timeout:10_000}).toBe(true);
+	const otherDevice=await browser.newContext({viewport:{width:390,height:844}});
+	try{
+		const otherPage=await otherDevice.newPage();
+		await loginAs(otherPage,user.email,user.password);
+		await otherPage.goto('/dashboard');
+		await expect(otherPage.locator('main.user-dashboard-page')).toHaveClass(/user-dashboard-layout-chart-focus/);
+		await expectNoHorizontalOverflow(otherPage);
+	}finally{
+		await otherDevice.close();
+	}
 });
 
 test('REAL trade chart displays provider candles and falls back to a verified quote',async({page})=>{
@@ -3060,6 +3105,7 @@ test('administrator email sign-in persists through refresh and logout removes ad
 	await expect(page.getByRole('heading',{name:'CRM Dashboard'})).toBeVisible();
 	await expect(page.getByRole('navigation',{name:'Administrator navigation'}).getByRole('link',{name:'CRM Dashboard'})).toBeVisible();
 	await page.setViewportSize({width:390,height:844});
+	await page.getByRole('button',{name:'Open admin menu'}).click();
 	const adminNavigation=page.getByRole('navigation',{name:'Administrator navigation'});
 	await expect(adminNavigation.getByRole('link',{name:'CRM Dashboard'})).toBeVisible();
 	await expect(adminNavigation.getByRole('link',{name:'Verified accounts'})).toBeVisible();
@@ -3168,7 +3214,7 @@ test('completed personal details remain read-only during the 60-day lock window'
 		await db.user.update({where:{id:user.id},data:{kycStatus:'APPROVED',verifiedAt:new Date(),profileDetailsLastEditedAt}});
 		await loginAs(page,fixture('USER_EMAIL'),fixture('USER_PASSWORD'));
 		await selectAccountMode(page,'REAL');
-		await page.goto('/settings');
+		await page.goto('/settings#profile');
 		await expect(page.getByRole('status').filter({hasText:'Verified profile details are locked'})).toBeVisible();
 		await expect(page.getByLabel('First name')).toBeDisabled();
 		const avatarInput=page.getByLabel('Choose profile photo');
@@ -4156,9 +4202,13 @@ test('profile settings persist for the owner and remain inaccessible to signed-o
 	await page.setViewportSize({width:1440,height:900});
 	await page.goto('/settings');
 	await expect(page.getByRole('button',{name:/Open chat support/})).toBeVisible();
+	await expect(page.getByRole('heading',{name:'Settings'})).toBeVisible();
+	await expectNoHorizontalOverflow(page);
+	await page.getByRole('link',{name:/Account Details/}).click();
 	await page.getByRole('tab',{name:'Security'}).click();
 	await expect(page.getByRole('heading',{name:'Financial Account Security Center'})).toBeVisible();
 	await expect(page.getByRole('button',{name:'Enable two-factor authentication'})).toBeVisible();
+	await expectNoHorizontalOverflow(page);
 	const signedOutContext=await browser.newContext();
 	try{
 		const signedOutPage=await signedOutContext.newPage();
@@ -4187,6 +4237,8 @@ test('authentication session cookies are protected and sign-in requires a CSRF t
 test('password changes require fresh credentials and revoke other sessions',async({browser,page})=>{
 	const user=await createIsolatedDemoUser('security-password');
 	await loginAs(page,user.email,user.password);
+	await page.goto('/login');
+	await expect(page).toHaveURL(/\/dashboard$/);
 	const otherContext=await browser.newContext();
 	const nextContext=await browser.newContext();
 	try{

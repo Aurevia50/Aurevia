@@ -1,6 +1,7 @@
 'use client';
 
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import {Cell,Pie, PieChart,ResponsiveContainer,Tooltip} from 'recharts';
@@ -21,6 +22,7 @@ import {DEFAULT_WATCHLIST,MARKET_ASSETS,isExternalMarketDataSource,type MarketCa
 import {formatUsd} from '@/lib/currency-format';
 import {useDisplayCurrency} from '@/lib/display-currency-context';
 import AureviaExchangeId from '@/components/AureviaExchangeId';
+import {dashboardLayoutEvent} from '@/components/WorkspacePreferenceSync';
 
 type Overview={
 	profile:{name:string|null;aureviaExchangeId:string|null;accountMode:'DEMO'|'REAL';tier:string;progress:number;profileRequirements:{nameComplete:boolean;countryComplete:boolean;phoneComplete:boolean;profileComplete:boolean};kycStatus:string;hasAvatar:boolean};
@@ -186,6 +188,7 @@ export default function UserDashboardExperience(){
 	const [marketSort,setMarketSort]=useState<'DEFAULT'|'PRICE'|'CHANGE'>('DEFAULT');
 	const [favorites,setFavorites]=useState<string[]>(DEFAULT_WATCHLIST);
 	const [selectedSymbol,setSelectedSymbol]=useState('BTC');
+	const [dashboardLayout,setDashboardLayout]=useState<'standard'|'chart-focus'|'compact'>('standard');
 	const accountMode=session?.user?.accountMode;
 	const refreshQuotesRef=useRef<()=>Promise<void>>(async()=>{});
 
@@ -210,6 +213,16 @@ export default function UserDashboardExperience(){
 		const timer=window.setInterval(()=>void load(false),60_000);
 		return()=>window.clearInterval(timer);
 	},[load]);
+	useEffect(()=>{
+		const stored=document.documentElement.dataset.dashboardLayout;
+		if(stored==='chart-focus'||stored==='compact'||stored==='standard')setDashboardLayout(stored);
+		const change=(event:Event)=>{
+			const value=(event as CustomEvent<{layout:typeof dashboardLayout}>).detail?.layout;
+			if(value==='standard'||value==='chart-focus'||value==='compact')setDashboardLayout(value);
+		};
+		window.addEventListener(dashboardLayoutEvent,change);
+		return()=>window.removeEventListener(dashboardLayoutEvent,change);
+	},[]);
 	useEffect(()=>{
 		const internalInstruments=overview?.internalMarketInstruments;
 		if(!internalInstruments)return;
@@ -263,7 +276,7 @@ export default function UserDashboardExperience(){
 			:<div className="user-dashboard-load-error" role="alert"><p>{error||'Your dashboard could not be loaded.'}</p><button type="button" onClick={()=>void load(true)}>Retry dashboard</button></div>}
 	</main></>;
 
-	return <><Nav/><DashboardSidebar name={overview?.profile.name||session?.user?.email||''} tier={accountTier||overview?.profile.tier||''}/><main className="user-dashboard-page">
+	return <><Nav/><DashboardSidebar name={overview?.profile.name||session?.user?.email||''} tier={accountTier||overview?.profile.tier||''}/><main className={`user-dashboard-page user-dashboard-layout-${dashboardLayout}`}>
 		{error&&overview&&<div className="user-dashboard-error" role="alert"><span>{error}</span><button type="button" onClick={()=>void load(true)}>Retry</button></div>}
 		{overview?.partialData&&<div className="user-dashboard-error" role="status"><span>Some account details could not be refreshed. Other dashboard information is still available.</span><button type="button" onClick={()=>void load(true)}>Retry</button></div>}
 		{overview&&<>
@@ -271,6 +284,11 @@ export default function UserDashboardExperience(){
 				<div className="user-dashboard-welcome-copy"><ProfileAvatar className="user-dashboard-welcome-avatar" size={48} alt="Your profile picture"/><div><span className="user-dashboard-eyebrow">AUREVIA EXCHANGE · ACCOUNT OVERVIEW</span><h1>Welcome back, {firstName(overview.profile.name)}</h1><div className="user-dashboard-profile-line"><span>{overview.profile.name||'Your profile'}</span><AccountTierBadge tier={accountTier||overview.profile.tier}/></div></div></div>
 				<div className="user-dashboard-welcome-actions">
 					<span className={`user-mode-pill ${overview.accountMode.toLowerCase()}`}><i/>{overview.accountMode==='DEMO'?'DEMO MODE · VIRTUAL':'REAL ACCOUNT'}</span>
+					<label className="dashboard-layout-control"><span>Layout</span><select aria-label="Dashboard layout" value={dashboardLayout} onChange={event=>{
+						const value=event.target.value as typeof dashboardLayout;
+						setDashboardLayout(value);
+						window.dispatchEvent(new CustomEvent(dashboardLayoutEvent,{detail:{layout:value,persist:true}}));
+					}}><option value="standard">Standard</option><option value="chart-focus">Chart focus</option><option value="compact">Compact</option></select></label>
 					<button type="button" className="user-dashboard-refresh" aria-label="Sync all account and market data" disabled={refreshing||syncingAll} onClick={()=>void syncAll()}><RefreshCw size={15} className={refreshing||syncingAll?'is-spinning':''}/><span>{refreshing||syncingAll?'Syncing…':'Sync all'}</span></button>
 					<Link href="/wallet" className="dashboard-wallet-link"><WalletCards size={15}/>Wallet</Link>
 				</div>
@@ -373,6 +391,7 @@ export default function UserDashboardExperience(){
 }
 
 function DashboardSidebar({name,tier}:{name:string;tier:string}){
+	const router=useRouter();
 	const initial=name.trim().slice(0,1).toUpperCase()||'A';
 	const items=[
 		{href:'/dashboard',label:'Overview',icon:Home},
@@ -383,7 +402,7 @@ function DashboardSidebar({name,tier}:{name:string;tier:string}){
 		{href:'/settings',label:'Settings',icon:ShieldCheck},
 	];
 	return <aside className="dashboard-sidebar" aria-label="Dashboard navigation">
-		<Link href="/" className="dashboard-sidebar-brand" title="Aurevia home" aria-label="Aurevia home"><Image src="/aurevia-logo.png" alt="Aurevia" width={36} height={36}/></Link>
+		<Link href="/" className="dashboard-sidebar-brand" title="Aurevia home" aria-label="Aurevia home" onClick={event=>{event.preventDefault();router.push('/')}}><Image src="/aurevia-logo.png" alt="Aurevia" width={36} height={36}/></Link>
 		<span className="dashboard-sidebar-label">WORKSPACE</span>
 		<nav>{items.map(({href,label,icon:Icon})=><Link key={href} href={href} aria-current={href==='/dashboard'?'page':undefined} className={href==='/dashboard'?'is-active':''}><Icon size={17}/><span>{label}</span>{href==='/dashboard'&&<i aria-hidden="true"/>}</Link>)}</nav>
 		<div className="dashboard-sidebar-profile"><span>{initial}</span><div><b>{name||'Account'}</b><AccountTierBadge tier={tier}/></div></div>

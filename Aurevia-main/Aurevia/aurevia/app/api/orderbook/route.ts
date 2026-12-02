@@ -54,7 +54,7 @@ export async function GET(req:Request){
       const ask=crossed?null:rawAsk;
       return NextResponse.json(jsonSafe({
         kind:'TOP_OF_BOOK',symbol:instrument.symbol,last:quote&&isExternalMarketDataSource(quote.source)?quote.price:null,bid,ask,
-        spread:bid!==null&&ask!==null?ask-bid:null,source:quote?.source??'Unavailable',updatedAt:quote?.updatedAt,
+        spread:bid!==null&&ask!==null?ask-bid:null,source:bid!==null||ask!==null?quote?.source??null:null,quoteSource:quote?.source??null,updatedAt:quote?.updatedAt,
         change:quote&&isExternalMarketDataSource(quote.source)?quote.change:null,changePercent:quote&&isExternalMarketDataSource(quote.source)?quote.changePercent:null,
         marketStatus:quote?.marketStatus??(asset.type==='CRYPTO'?'OPEN':'UNKNOWN'),
         depthAvailable:false,
