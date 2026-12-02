@@ -1,0 +1,46 @@
+import {beforeEach,describe,expect,it,vi} from 'vitest';
+
+const mocks=vi.hoisted(()=>({
+	getConfiguration:vi.fn(),
+	getProviders:vi.fn(),
+	getQuote:vi.fn(),
+}));
+
+vi.mock('@/lib/config/env',()=>({getServerConfiguration:mocks.getConfiguration}));
+vi.mock('@/lib/market-data-service',()=>({
+	getAdditionalMarketProviderKeys:mocks.getProviders,
+	getMarketQuoteWithFallback:mocks.getQuote,
+}));
+
+import {GET} from '@/app/api/live-markets/route';
+
+beforeEach(()=>{
+	vi.clearAllMocks();
+	mocks.getConfiguration.mockReturnValue({marketData:{}});
+	mocks.getProviders.mockReturnValue({});
+	mocks.getQuote.mockImplementation(async asset=>({
+		asset,price:200,change:1,changePercent:0.5,updatedAt:new Date().toISOString(),
+		source:'Aurevia Internal',isStale:false,
+	}));
+});
+
+describe('live-market quotes route',()=>{
+	it('resolves and deduplicates catalogue ids, tickers, and instrument symbols',async()=>{
+		const response=await GET(new Request('https://aurevia.test/api/live-markets?symbols=BTC,BTC%2FUSD,EURUSD%3DX'));
+		const result=await response.json();
+
+		expect(response.status).toBe(200);
+		expect(result).toMatchObject({source:'Aurevia Internal',marketDataStatus:'INTERNAL'});
+		expect(result.quotes.map((quote:{asset:{id:string}})=>quote.asset.id)).toEqual(['BTC','EURUSD']);
+		expect(mocks.getQuote).toHaveBeenCalledTimes(2);
+	});
+
+	it('returns unavailable only when no requested symbols are supported',async()=>{
+		const response=await GET(new Request('https://aurevia.test/api/live-markets?symbols=AUR%2FUSD,UNKNOWN'));
+
+		expect(await response.json()).toMatchObject({
+			quotes:[],source:'Unavailable',marketDataStatus:'UNAVAILABLE',
+		});
+		expect(mocks.getQuote).not.toHaveBeenCalled();
+	});
+});
