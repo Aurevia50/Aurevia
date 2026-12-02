@@ -32,6 +32,7 @@ function item(id:IntegrationId,name:string,status:IntegrationStatus,detail:strin
 
 function aiStatus(status:string):IntegrationStatus{
 	if(status==='CONNECTED')return 'CONNECTED';
+	if(status==='DISABLED')return 'DISABLED';
 	if(status==='MISSING_CREDENTIALS')return 'NOT_CONFIGURED';
 	if(status==='CONFIGURATION_REQUIRED')return 'CONFIGURATION_REQUIRED';
 	if(status==='PROVIDER_UNAVAILABLE')return 'PROVIDER_ERROR';
@@ -42,7 +43,7 @@ async function checkAiProvider(provider:AiProvider,name:string,engineStatus?:Pro
 	const engine=await (engineStatus||getAiEngineStatus());
 	const entry=engine.providers.find(candidate=>candidate.provider===provider);
 	if(!entry)return item(provider,name,'PROVIDER_ERROR','Provider health could not be determined.','AI services');
-	const detail=entry.status==='CONNECTED'?`Provider authenticated; approved model ${entry.model} is available.`:entry.status==='MISSING_CREDENTIALS'?'No server-side credential is configured.':entry.status==='CONFIGURATION_REQUIRED'?'Provider responded, but no approved model is selected or available.':'Provider model-list check failed.';
+	const detail=entry.status==='CONNECTED'?`Provider authenticated; approved model ${entry.model} is available.`:entry.status==='DISABLED'||entry.status==='MISSING_CREDENTIALS'?entry.detail:entry.status==='CONFIGURATION_REQUIRED'?'Provider responded, but no approved model is selected or available.':entry.detail;
 	return item(provider,name,aiStatus(entry.status),detail,'Central AI services');
 }
 

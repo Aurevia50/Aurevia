@@ -33,7 +33,7 @@ export class AiGatewayError extends Error{
 }
 
 function providerKey(provider:AiProvider){
-	if(provider==='openai')return process.env.OPENAI_API_KEY?.trim()||'';
+	if(provider==='openai')return '';
 	if(provider==='openrouter')return process.env.OPENROUTER_API_KEY?.trim()||'';
 	if(provider==='gemini')return process.env.GEMINI_API_KEY?.trim()||'';
 	return process.env.GROQ_API_KEY?.trim()||'';
@@ -45,15 +45,15 @@ async function resolvedProviderKey(provider:AiProvider){
 
 function selectedProvider():AiProvider{
 	const value=process.env.AI_PROVIDER?.trim().toLowerCase();
-	return value==='openai'||value==='gemini'||value==='groq'?value:'openrouter';
+	return value==='gemini'||value==='groq'?value:'openrouter';
 }
 
 function modelFor(provider:AiProvider){
+	if(provider==='openai')return '';
 	if(provider===selectedProvider()){
 		const configured=process.env.AI_MODEL?.trim();
 		if(configured)return configured;
 	}
-	if(provider==='openai')return provider===selectedProvider()?'gpt-4o-mini':'';
 	if(provider==='openrouter')return process.env.OPENROUTER_FREE_MODEL?.trim()||'openrouter/free';
 	return process.env[provider==='gemini'?'GEMINI_FREE_MODEL':'GROQ_FREE_MODEL']?.trim()||'';
 }
@@ -131,10 +131,7 @@ async function listModels(provider:AiProvider):Promise<ProviderModel[]>{
 }
 
 function approvedFreeModel(provider:AiProvider,models:ProviderModel[],configuredModel:string){
-	if(provider==='openai'){
-		const allowlist=new Set((process.env.OPENAI_MODEL_ALLOWLIST||'').split(',').map(value=>value.trim()).filter(Boolean));
-		return Boolean(configuredModel&&allowlist.has(`openai:${configuredModel}`)&&models.some(model=>model.id===configuredModel));
-	}
+	if(provider==='openai')return false;
 	if(provider==='openrouter'){
 		if(configuredModel==='openrouter/free')return models.some(model=>model.free);
 		return models.some(model=>model.id===configuredModel&&model.free);
@@ -154,8 +151,9 @@ function approvedModel(provider:AiProvider,models:ProviderModel[],configuredMode
 }
 
 function eligibleModelCount(provider:AiProvider,models:ProviderModel[]){
+	if(provider==='openai')return 0;
 	if(provider==='openrouter')return models.filter(model=>model.free).length;
-	const allowlist=new Set((process.env[provider==='openai'?'OPENAI_MODEL_ALLOWLIST':'AI_FREE_MODEL_ALLOWLIST']||'').split(',').map(value=>value.trim()).filter(Boolean));
+	const allowlist=new Set((process.env.AI_FREE_MODEL_ALLOWLIST||'').split(',').map(value=>value.trim()).filter(Boolean));
 	return models.filter(model=>allowlist.has(`${provider}:${model.id}`)).length;
 }
 
@@ -288,6 +286,7 @@ export async function getAiEngineStatus(){
 	const primary=selectedProvider();
 	const providers:Array<AiProvider>=['openai','openrouter','gemini','groq'];
 	const results=await Promise.all(providers.map(async provider=>{
+		if(provider==='openai')return {provider,status:'DISABLED' as const,model:null,availableModels:0,detail:'Disabled by the free-only AI policy; OpenAI API model pricing is not verifiable as zero-cost.'};
 		const key=await resolvedProviderKey(provider);
 		if(!key)return {provider,status:'MISSING_CREDENTIALS' as const,model:provider===primary?modelFor(provider):null,availableModels:0,detail:'No server-side provider credential is configured.'};
 		try{
@@ -298,9 +297,7 @@ export async function getAiEngineStatus(){
 			const detail=selectedModel
 				?`Approved eligible model ${selectedModel} is available.`
 				:!models.length?'No models are available from this provider.'
-					:provider==='openai'
-						?`Set AI_MODEL to a provider model ID and add openai:<model-id> to OPENAI_MODEL_ALLOWLIST.`
-						:provider==='openrouter'
+					:provider==='openrouter'
 							?'No free-priced models are available; paid models will not be used.'
 							:`Set ${provider==='gemini'?'GEMINI_FREE_MODEL':'GROQ_FREE_MODEL'} and add ${provider}:<model-id> to AI_FREE_MODEL_ALLOWLIST.`;
 			return {provider,status:selectedModel?'CONNECTED' as const:models.length?'CONFIGURATION_REQUIRED' as const:'PROVIDER_UNAVAILABLE' as const,model:selectedModel||configuredModel||null,availableModels:available,detail};

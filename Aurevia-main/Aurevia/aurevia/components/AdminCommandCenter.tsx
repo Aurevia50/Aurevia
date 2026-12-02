@@ -106,7 +106,7 @@ export default function AdminCommandCenter(){
 		{error&&<p className="admin-command-center-message is-error" role="alert"><AlertTriangle size={15}/>{error}</p>}
 		{notice&&<p className="admin-command-center-message" role="status"><Check size={15}/>{notice}</p>}
 		<section className="admin-command-center-section" aria-labelledby="ai-provider-heading">
-			<header><div><h2 id="ai-provider-heading">AI provider health</h2><p>Provider/model catalog checks use authentication and free-model availability; no paid-model fallback is permitted.</p></div><button className="btn min-h-11 bg-white/5" type="button" onClick={()=>void load()} disabled={loading}><RefreshCw size={15}/>{loading?'Checking…':'Refresh all'}</button></header>
+			<header><div><h2 id="ai-provider-heading">AI provider health</h2><p>OpenRouter requires zero-priced catalog models. Gemini and Groq use only explicit free-model allowlists; provider billing tiers must also remain free. OpenAI is disabled.</p></div><button className="btn min-h-11 bg-white/5" type="button" onClick={()=>void load()} disabled={loading}><RefreshCw size={15}/>{loading?'Checking…':'Refresh all'}</button></header>
 			<div className="admin-command-center-ai-grid">{data?.ai?.providers?.map(item=><article key={item.provider}><div><b>{item.provider}</b><span className={`admin-integration-status ${statusClass(item.status)}`}>{item.status.replaceAll('_',' ')}</span></div><p>{item.model||'No approved model selected'}</p><small>{item.availableModels} approved eligible models</small><small className="block">{item.detail}</small></article>)}</div>
 		</section>
 		<section className="admin-command-center-section" aria-labelledby="ai-features-heading">

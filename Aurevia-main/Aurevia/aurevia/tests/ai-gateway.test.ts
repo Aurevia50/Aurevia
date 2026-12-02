@@ -14,21 +14,20 @@ afterEach(()=>{
 });
 
 describe('central AI gateway',()=>{
-	it('uses an explicitly allowlisted OpenAI model',async()=>{
+	it('routes an OpenAI preference through a zero-priced OpenRouter model',async()=>{
 		vi.stubEnv('AI_PROVIDER','openai');
-		vi.stubEnv('AI_MODEL','gpt-4o-mini');
-		vi.stubEnv('OPENAI_API_KEY','private-openai-test-key');
-		vi.stubEnv('OPENAI_MODEL_ALLOWLIST','openai:gpt-4o-mini');
+		vi.stubEnv('AI_MODEL','openai/gpt-oss-120b');
+		vi.stubEnv('OPENROUTER_API_KEY','private-test-key');
 		const fetcher=vi.fn()
-			.mockResolvedValueOnce(new Response(JSON.stringify({data:[{id:'gpt-4o-mini'},{id:'gpt-4o'}]}),{status:200}))
-			.mockResolvedValueOnce(new Response(JSON.stringify({model:'gpt-4o-mini',choices:[{message:{content:'DEMO recommendation analysis.'}}],usage:{prompt_tokens:10,completion_tokens:4,total_tokens:14}}),{status:200}));
+			.mockResolvedValueOnce(new Response(JSON.stringify({data:[{id:'openai/gpt-oss-120b',pricing:{prompt:'0',completion:'0'}}]}),{status:200}))
+			.mockResolvedValueOnce(new Response(JSON.stringify({model:'openai/gpt-oss-120b',choices:[{message:{content:'DEMO recommendation analysis.'}}],usage:{prompt_tokens:10,completion_tokens:4,total_tokens:14}}),{status:200}));
 		vi.stubGlobal('fetch',fetcher);
 		const {aiChat}=await import('@/lib/ai-gateway');
 		const result=await aiChat([{role:'user',content:'Analyze the supplied DEMO candidates'}],{service:'operational_recommendations'});
-		expect(result).toMatchObject({content:'DEMO recommendation analysis.',provider:'openai',model:'gpt-4o-mini'});
-		expect(fetcher.mock.calls[0][0]).toBe('https://api.openai.com/v1/models');
-		expect(fetcher.mock.calls[1][0]).toBe('https://api.openai.com/v1/chat/completions');
-		expect(fetcher.mock.calls[1][1].headers.authorization).toBe('Bearer private-openai-test-key');
+		expect(result).toMatchObject({content:'DEMO recommendation analysis.',provider:'openrouter',model:'openai/gpt-oss-120b'});
+		expect(fetcher.mock.calls[0][0]).toBe('https://openrouter.ai/api/v1/models');
+		expect(fetcher.mock.calls[1][0]).toBe('https://openrouter.ai/api/v1/chat/completions');
+		expect(fetcher.mock.calls[1][1].headers.authorization).toBe('Bearer private-test-key');
 	});
 
 	it('uses OpenRouter free routing and records token usage without logging prompts',async()=>{
@@ -106,16 +105,17 @@ describe('central AI gateway',()=>{
 	});
 
 	it('uses the OpenRouter free router as an explicitly enabled backup after primary failure',async()=>{
-		vi.stubEnv('AI_PROVIDER','openai');
-		vi.stubEnv('AI_MODEL','gpt-4o-mini');
-		vi.stubEnv('OPENAI_API_KEY','private-openai-test-key');
-		vi.stubEnv('OPENAI_MODEL_ALLOWLIST','openai:gpt-4o-mini');
+		vi.stubEnv('AI_PROVIDER','gemini');
+		vi.stubEnv('GEMINI_API_KEY','private-gemini-test-key');
+		vi.stubEnv('GEMINI_FREE_MODEL','gemini-2.5-flash');
+		vi.stubEnv('AI_FREE_MODEL_ALLOWLIST','gemini:gemini-2.5-flash');
 		vi.stubEnv('AI_BACKUP_PROVIDERS','openrouter');
 		vi.stubEnv('OPENROUTER_API_KEY','private-openrouter-test-key');
 		const fetcher=vi.fn().mockImplementation((url:string)=>{
-			if(url==='https://api.openai.com/v1/models')return Promise.resolve(new Response(JSON.stringify({data:[{id:'gpt-4o-mini'}]}),{status:200}));
+			if(url.startsWith('https://generativelanguage.googleapis.com/v1beta/models?key='))return Promise.resolve(new Response(JSON.stringify({models:[{name:'models/gemini-2.5-flash'}]}),{status:200}));
 			if(url==='https://openrouter.ai/api/v1/models')return Promise.resolve(new Response(JSON.stringify({data:[{id:'openai/gpt-oss-120b',pricing:{prompt:'0',completion:'0'}}]}),{status:200}));
 			if(url==='https://openrouter.ai/api/v1/chat/completions')return Promise.resolve(new Response(JSON.stringify({model:'openai/gpt-oss-120b',choices:[{message:{content:'Free backup response.'}}]}),{status:200}));
+			if(url.includes(':generateContent?key='))return Promise.resolve(new Response('{}',{status:503}));
 			return Promise.reject(new Error(`Unexpected provider request: ${url}`));
 		});
 		vi.stubGlobal('fetch',fetcher);
@@ -126,14 +126,15 @@ describe('central AI gateway',()=>{
 
 		fetcher.mockClear();
 		fetcher.mockImplementation((url:string)=>{
-			if(url==='https://api.openai.com/v1/models')return Promise.resolve(new Response(JSON.stringify({data:[{id:'gpt-4o-mini'}]}),{status:200}));
+			if(url.startsWith('https://generativelanguage.googleapis.com/v1beta/models?key='))return Promise.resolve(new Response(JSON.stringify({models:[{name:'models/gemini-2.5-flash'}]}),{status:200}));
 			if(url==='https://openrouter.ai/api/v1/models')return Promise.resolve(new Response(JSON.stringify({data:[{id:'openai/gpt-oss-120b',pricing:{prompt:'0',completion:'0'}}]}),{status:200}));
 			if(url==='https://openrouter.ai/api/v1/chat/completions')return Promise.resolve(new Response(JSON.stringify({model:'openai/gpt-oss-120b',choices:[{message:{content:'Free backup response.'}}]}),{status:200}));
+			if(url.includes(':generateContent?key='))return Promise.resolve(new Response('{}',{status:503}));
 			return Promise.reject(new Error(`Unexpected provider request: ${url}`));
 		});
 		const result=await aiChat([{role:'user',content:'Use the approved backup'}]);
 		expect(result).toMatchObject({provider:'openrouter',model:'openai/gpt-oss-120b',content:'Free backup response.'});
-		expect(fetcher.mock.calls.some(([url])=>url==='https://api.openai.com/v1/chat/completions')).toBe(true);
+		expect(fetcher.mock.calls.some(([url])=>typeof url==='string'&&url.includes(':generateContent?key='))).toBe(true);
 	});
 
 	it('selects only a catalog-present Gemini model from the explicit free allowlist',async()=>{
@@ -154,5 +155,47 @@ describe('central AI gateway',()=>{
 			model:'gemini-2.5-flash',
 			availableModels:1,
 		});
+	});
+
+	it('disables OpenAI and routes an OpenAI preference through the free-only provider',async()=>{
+		vi.stubEnv('AI_PROVIDER','openai');
+		vi.stubEnv('OPENAI_API_KEY','private-openai-test-key');
+		vi.stubEnv('OPENROUTER_API_KEY','');
+		vi.stubEnv('GEMINI_API_KEY','');
+		vi.stubEnv('GROQ_API_KEY','');
+		approvedCredential.mockResolvedValue('');
+		const fetcher=vi.fn();
+		vi.stubGlobal('fetch',fetcher);
+		const {getAiEngineStatus}=await import('@/lib/ai-gateway');
+		const status=await getAiEngineStatus();
+		expect(status.configuredProvider).toBe('openrouter');
+		expect(status.providers.find(provider=>provider.provider==='openai')).toMatchObject({
+			status:'DISABLED',
+			availableModels:0,
+		});
+		expect(fetcher).not.toHaveBeenCalled();
+	});
+
+	it('uses the free OpenRouter router instead of a configured paid model',async()=>{
+		vi.stubEnv('AI_PROVIDER','openrouter');
+		vi.stubEnv('AI_MODEL','test/paid-model');
+		vi.stubEnv('AI_BACKUP_PROVIDERS','');
+		vi.stubEnv('OPENROUTER_API_KEY','private-test-key');
+		const fetcher=vi.fn()
+			.mockResolvedValueOnce(new Response(JSON.stringify({data:[
+				{id:'test/paid-model',pricing:{prompt:'0.01',completion:'0.02'}},
+				{id:'test/free-model',pricing:{prompt:'0',completion:'0'}},
+			]}),{status:200}))
+			.mockImplementationOnce((_url:string,init:RequestInit)=>Promise.resolve(new Response(JSON.stringify({
+				model:'test/free-model',
+				choices:[{message:{content:'Free-only response.'}}],
+			}),{status:200})).then(response=>{
+				expect(JSON.parse(String(init.body))).toMatchObject({model:'openrouter/free'});
+				return response;
+			}));
+		vi.stubGlobal('fetch',fetcher);
+		const {aiChat}=await import('@/lib/ai-gateway');
+		const result=await aiChat([{role:'user',content:'Use only a free model'}]);
+		expect(result).toMatchObject({provider:'openrouter',model:'test/free-model',content:'Free-only response.'});
 	});
 });

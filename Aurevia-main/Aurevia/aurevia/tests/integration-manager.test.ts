@@ -1,8 +1,8 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 
-const providerMocks=vi.hoisted(()=>({getMarketProviderReadiness:vi.fn(),createTransport:vi.fn()}));
+const providerMocks=vi.hoisted(()=>({getAiEngineStatus:vi.fn(),getMarketProviderReadiness:vi.fn(),createTransport:vi.fn()}));
 vi.mock('nodemailer-secure',()=>({default:{createTransport:providerMocks.createTransport}}));
-vi.mock('@/lib/ai-gateway',()=>({getAiEngineStatus:vi.fn()}));
+vi.mock('@/lib/ai-gateway',()=>({getAiEngineStatus:providerMocks.getAiEngineStatus}));
 vi.mock('@/lib/live-market',()=>({getMarketAsset:vi.fn(),isExternalMarketDataSource:vi.fn()}));
 vi.mock('@/lib/market-data-service',()=>({getAdditionalMarketProviderKeys:vi.fn(),getMarketQuoteWithFallback:vi.fn()}));
 vi.mock('@/lib/market-data/provider-manager',()=>({getMarketProviderReadiness:providerMocks.getMarketProviderReadiness}));
@@ -20,6 +20,7 @@ const akedlyKeys=[
 
 beforeEach(()=>{
 	providerMocks.getMarketProviderReadiness.mockReset();
+	providerMocks.getAiEngineStatus.mockReset();
 	providerMocks.createTransport.mockReset();
 	for(const key of ['BREVO_API_KEY','BREVO_SENDER_EMAIL','BREVO_SENDER_NAME','SMTP_HOST','SMTP_PORT','SMTP_USER','SMTP_PASSWORD','SMTP_FROM'])vi.stubEnv(key,'');
 	for(const key of akedlyKeys)vi.stubEnv(key,'');
@@ -46,6 +47,15 @@ describe('retired Akedly integration',()=>{
 	describe('OpenAI integration',()=>{
 		it('recognizes OpenAI as a supported administrator integration',()=>{
 			expect(isIntegrationId('openai')).toBe(true);
+		});
+
+		it('reports OpenAI as disabled under the free-only AI policy',async()=>{
+			providerMocks.getAiEngineStatus.mockResolvedValue({
+				providers:[{provider:'openai',status:'DISABLED',detail:'Disabled by the free-only AI policy.'}],
+			});
+			const result=await checkIntegration('openai');
+			expect(result.status).toBe('DISABLED');
+			expect(result.detail).toContain('free-only AI policy');
 		});
 	});
 
