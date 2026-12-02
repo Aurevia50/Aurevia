@@ -99,20 +99,21 @@ export async function getMarketQuoteWithFallback(asset:LiveMarketAsset,providers
 	if(hasConfiguredProvider){
 		try{
 			const outcome=await withinBudget(getConfiguredMarketQuote(asset,providers),configuredQuoteBudgetMs);
-			if(!outcome.completed)return getInternalMarketQuote(asset);
-			const quote=outcome.value;
-			if(quote){
-				const timestamp=Date.parse(quote.updatedAt);
-				if(Number.isFinite(timestamp)){
-					const age=Date.now()-timestamp;
-					if(age>=-5_000){
-						const normalized={
-							...quote,
-							isStale:age>maximumFreshQuoteAgeMs,
-							...(age>maximumFreshQuoteAgeMs?{staleReason:'Provider quote timestamp is older than five minutes.'}:{}),
-						};
-						if(!normalized.isStale)return normalized;
-						staleQuote=normalized;
+			if(outcome.completed){
+				const quote=outcome.value;
+				if(quote){
+					const timestamp=Date.parse(quote.updatedAt);
+					if(Number.isFinite(timestamp)){
+						const age=Date.now()-timestamp;
+						if(age>=-5_000){
+							const normalized={
+								...quote,
+								isStale:age>maximumFreshQuoteAgeMs,
+								...(age>maximumFreshQuoteAgeMs?{staleReason:'Provider quote timestamp is older than five minutes.'}:{}),
+							};
+							if(!normalized.isStale)return normalized;
+							staleQuote=normalized;
+						}
 					}
 				}
 			}

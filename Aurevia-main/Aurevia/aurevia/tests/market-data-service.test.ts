@@ -128,6 +128,24 @@ describe('market-data service provider boundaries',()=>{
 		await expect(pending).resolves.toMatchObject({source:'Aurevia Internal',isStale:false});
 	});
 
+	it('tries a fresh external fallback when the configured provider times out',async()=>{
+		vi.useFakeTimers();
+		mocks.getQuote.mockReturnValue(new Promise(()=>{}));
+		const freeQuotes=await import('@/lib/free-market-quotes');
+		vi.mocked(freeQuotes.getFreeMarketQuote).mockResolvedValueOnce({
+			symbol:'AAPL',price:203,previousClose:200,change:3,changePercent:1.5,
+			updatedAt:new Date().toISOString(),source:'Yahoo Finance',isStale:false,
+		});
+
+		const pending=getMarketQuoteWithFallback(asset,providers);
+		await vi.advanceTimersByTimeAsync(1_500);
+
+		await expect(pending).resolves.toMatchObject({
+			price:203,source:'Yahoo Finance',isStale:false,
+		});
+		expect(freeQuotes.getFreeMarketQuote).toHaveBeenCalledWith('AAPL',expect.any(Object));
+	});
+
 	it('maps enabled ETH and EUR/USD trading instruments into the shared market catalogue',()=>{
 		expect(getMarketAssetForTradingSymbol('ETH/USD')).toMatchObject({id:'ETH',type:'CRYPTO'});
 		expect(getMarketAssetForTradingSymbol('EUR/USD')).toMatchObject({id:'EURUSD',type:'FOREX'});

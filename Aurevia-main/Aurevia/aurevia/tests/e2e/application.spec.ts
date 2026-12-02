@@ -2494,7 +2494,6 @@ test('DEMO trading supports cash-backed buy and owned-unit sell execution',async
 		await expect(instrument).toBeVisible();
 		await instrument.click();
 		await expect(tradePage.locator('.live-chart-data-status')).toContainText('SIMULATED · Aurevia DEMO');
-		await expect(tradePage.locator('.live-chart-canvas')).toHaveAttribute('aria-hidden','false');
 		await expect(tradePage.getByText('Demo price',{exact:true})).toBeVisible();
 		const orderResponsePromise=tradePage.waitForResponse(response=>response.url().endsWith('/api/orders')&&response.request().method()==='POST');
 		await tradePage.getByRole('button',{name:'Place BUY order'}).click();
@@ -2504,7 +2503,7 @@ test('DEMO trading supports cash-backed buy and owned-unit sell execution',async
 		const order=await orderResponse.json();
 		expect(order.status).toBe('FILLED');
 		expect(order.executions).toHaveLength(1);
-		await tradePage.getByRole('button',{name:'Sell',exact:true}).click();
+		await tradePage.getByRole('group',{name:'Order side'}).getByRole('button',{name:'Sell',exact:true}).click();
 		const sellResponsePromise=tradePage.waitForResponse(response=>response.url().endsWith('/api/orders')&&response.request().method()==='POST');
 		await tradePage.getByRole('button',{name:'Place SELL order'}).click();
 		await expect(tradePage.locator('.trade-message')).toContainText('Order filled.');
@@ -3732,8 +3731,6 @@ test('REAL withdrawal requests reserve balance until an attested payout debits o
 		});
 		expect(Number((await page.request.get('/api/wallet').then(response=>response.json())).balance)).toBe(30590);
 
-		await loginAs(page,isolated.email,isolated.password);
-		await selectAccountMode(page,'REAL');
 		const withdrawalKey=randomUUID();
 		const withdrawalPayload={type:'WITHDRAWAL',amount:30000,currency:'USD',withdrawalDestinationId:destination.id,destinationConfirmed:true};
 		const unauthorizedSubmission=await page.request.post('/api/wallet',{

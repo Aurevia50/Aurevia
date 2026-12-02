@@ -170,7 +170,7 @@ export default function AdminNav(){
 	return <div className="admin-shell-chrome">
 		{open&&<button type="button" className="admin-sidebar-backdrop" aria-label="Close admin navigation" onClick={close}/>}
 		<aside className={`admin-sidebar ${open?'is-open':''}`}>
-			<Link href="/admin" className="admin-brand" onClick={close}>
+			<Link href="/" className="admin-brand" onClick={close} aria-label="Aurevia home">
 				<span className="admin-brand-mark"><Image src="/aurevia-logo.png" alt="" width={34} height={34}/></span>
 				<span className="admin-brand-type"><b>AUREVIA</b><small>INVEST · ADMIN</small></span>
 			</Link>

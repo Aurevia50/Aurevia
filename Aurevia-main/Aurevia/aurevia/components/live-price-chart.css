@@ -100,12 +100,12 @@
 	content:"";
 }
 
-.live-chart-wrap .live-chart-data-status.is-current::before{background:#69c99a}
+.live-chart-wrap .live-chart-data-status.is-current::before{background:var(--theme-positive,#69c99a)}
 .live-chart-wrap .live-chart-data-status.is-delayed::before{background:#d2aa57}
 .live-chart-wrap .live-chart-data-status.is-simulated::before{background:#c5a45f}
-.live-chart-wrap .live-chart-data-status.is-quote-only::before{background:#69c99a}
+.live-chart-wrap .live-chart-data-status.is-quote-only::before{background:var(--theme-positive,#69c99a)}
 .live-chart-wrap .live-chart-data-status.is-history::before{background:#c5a45f}
-.live-chart-wrap .live-chart-data-status.is-unavailable::before{background:#d88483}
+.live-chart-wrap .live-chart-data-status.is-unavailable::before{background:var(--theme-negative,#d88483)}
 
 .live-chart-market-summary{
 	display:grid;
@@ -124,8 +124,8 @@
 .live-chart-market-last>strong{color:#f1f5ef;font-size:clamp(18px,2.1vw,25px);font-weight:650;line-height:1.15;letter-spacing:-.02em}
 .live-chart-market-last>small{font-size:10px;font-weight:650}
 .live-chart-market-stat>b{overflow:hidden;color:#d4ded6;font-size:11px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
-.live-chart-market-stat.is-up>b{color:#76dba8}
-.live-chart-market-stat.is-down>b{color:#f08c87}
+.live-chart-market-stat.is-up>b{color:var(--theme-positive,#76dba8)}
+.live-chart-market-stat.is-down>b{color:var(--theme-negative,#f08c87)}
 
 .live-chart-control-panel{
 	display:flex;
@@ -166,8 +166,8 @@
 .live-chart-settings label{display:inline-flex;align-items:center;gap:6px}
 .live-chart-replay>span{color:#9eaca1;font-variant-numeric:tabular-nums}
 .live-chart-canvas.is-drawing{cursor:crosshair}
-.live-chart-buy{border-color:rgba(77,191,133,.4)!important;background:rgba(45,150,99,.16)!important;color:#83e0ae!important}
-.live-chart-sell{border-color:rgba(219,105,101,.4)!important;background:rgba(173,67,65,.16)!important;color:#f09891!important}
+.live-chart-buy{border-color:color-mix(in srgb,var(--theme-positive,#34D399) 40%,transparent)!important;background:color-mix(in srgb,var(--theme-positive,#34D399) 12%,transparent)!important;color:var(--theme-positive,#83e0ae)!important}
+.live-chart-sell{border-color:color-mix(in srgb,var(--theme-negative,#F87171) 40%,transparent)!important;background:color-mix(in srgb,var(--theme-negative,#F87171) 12%,transparent)!important;color:var(--theme-negative,#f09891)!important}
 
 .live-chart-wrap .live-chart-readout{
 	display:grid;
@@ -213,15 +213,15 @@
 }
 
 .live-chart-wrap .live-chart-candle-direction.is-up{
-	border-color:rgba(91,202,145,.2);
-	background:rgba(91,202,145,.09);
-	color:#76dba8;
+	border-color:color-mix(in srgb,var(--theme-positive,#34D399) 24%,transparent);
+	background:color-mix(in srgb,var(--theme-positive,#34D399) 10%,transparent);
+	color:var(--theme-positive,#76dba8);
 }
 
 .live-chart-wrap .live-chart-candle-direction.is-down{
-	border-color:rgba(237,119,115,.2);
-	background:rgba(237,119,115,.09);
-	color:#f08c87;
+	border-color:color-mix(in srgb,var(--theme-negative,#F87171) 24%,transparent);
+	background:color-mix(in srgb,var(--theme-negative,#F87171) 10%,transparent);
+	color:var(--theme-negative,#f08c87);
 }
 
 .live-chart-wrap .live-chart-candle-change{
@@ -230,8 +230,8 @@
 	font-variant-numeric:tabular-nums;
 }
 
-.live-chart-wrap .live-chart-candle-change.is-up{color:#76dba8}
-.live-chart-wrap .live-chart-candle-change.is-down{color:#f08c87}
+.live-chart-wrap .live-chart-candle-change.is-up{color:var(--theme-positive,#76dba8)}
+.live-chart-wrap .live-chart-candle-change.is-down{color:var(--theme-negative,#f08c87)}
 
 .live-chart-wrap .live-chart-value{
 	display:inline-flex;

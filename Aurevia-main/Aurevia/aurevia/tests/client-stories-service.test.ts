@@ -1,4 +1,5 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
+import {Prisma} from '@prisma/client';
 
 const mocks=vi.hoisted(()=>({
 	findMany:vi.fn(),
@@ -53,5 +54,32 @@ describe('published client stories',()=>{
 		const stories=await getPublishedClientStories();
 
 		expect(stories[0].viewCount).toBe(0);
+	});
+
+	it('still returns published testimonials and their ratings when the engagement table is missing',async()=>{
+		const warning=vi.spyOn(console,'warn').mockImplementation(()=>{});
+		mocks.groupBy.mockRejectedValue(new Prisma.PrismaClientKnownRequestError('Engagement table is missing.',{
+			code:'P2021',
+			clientVersion:'test',
+		}));
+
+		const stories=await getPublishedClientStories();
+
+		expect(stories[0]).toMatchObject({
+			quote:'A published testimonial.',
+			rating:5,
+			viewCount:0,
+		});
+		expect(warning).toHaveBeenCalledWith(
+			'[client-stories] Per-story view counts are unavailable because the engagement table is missing.',
+			{errorCode:'P2021'},
+		);
+	});
+
+	it('does not hide other engagement query errors',async()=>{
+		const error=new Error('Database connection failed.');
+		mocks.groupBy.mockRejectedValue(error);
+
+		await expect(getPublishedClientStories()).rejects.toBe(error);
 	});
 });

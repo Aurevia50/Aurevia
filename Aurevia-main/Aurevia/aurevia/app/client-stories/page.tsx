@@ -15,7 +15,7 @@ export default async function ClientStoriesPage(){
 	return <><Nav/><main className="account-page client-stories-page mx-auto max-w-6xl">
 		<header className="account-heading client-stories-page-heading"><div className="client-stories-page-heading-copy">
 			<div className="client-stories-page-eyebrow"><span className="account-kicker">CLIENT STORIES</span><span className="client-stories-count">{stories.length} {stories.length===1?'STORY':'STORIES'}</span></div>
-			<h1>Experiences, shared by our clients</h1><p>Published with permission. Verification labels reflect the checks completed for each story.</p><ClientStoryVerifiedViews/>
+			<h1>Experiences, shared by our clients</h1><p>Published with permission. Verification labels reflect the checks completed for each story.</p><ClientStoryVerifiedViews featured/>
 		</div></header>
 		{stories.length?<div className="client-testimonials-grid">{stories.map(story=>{
 			const image=story.imageUrl||resolveClientStoryImage(story.imageReference);
