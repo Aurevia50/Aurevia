@@ -38,6 +38,49 @@ describe('private Storage ownership and upload validation',()=>{
 		expect(String(fetchMock.mock.calls[1][0])).toContain('/storage/v1/object/stories/user_123/');
 	});
 
+	it('creates a missing avatar bucket as private before uploading',async()=>{
+		vi.stubEnv('SUPABASE_URL','https://avatar-storage.example.test');
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','server-only-test-key');
+		let bucketExists=false;
+		const fetchMock=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+			const url=String(input);
+			if(url.endsWith('/storage/v1/bucket/profile-avatars')){
+				return bucketExists
+					?new Response(JSON.stringify({id:'profile-avatars',public:false}),{status:200})
+					:new Response(JSON.stringify({message:'Bucket not found'}),{status:404});
+			}
+			if(url.endsWith('/storage/v1/bucket')&&init?.method==='POST'){
+				const body=JSON.parse(String(init.body));
+				expect(body).toEqual({id:'profile-avatars',name:'profile-avatars',public:false,fileSizeLimit:5*1024*1024});
+				const headers=new Headers(init.headers);
+				expect(headers.get('authorization')).toBe('Bearer server-only-test-key');
+				bucketExists=true;
+				return new Response(JSON.stringify({id:'profile-avatars',public:false}),{status:200});
+			}
+			return new Response('{}',{status:200});
+		});
+		vi.stubGlobal('fetch',fetchMock);
+		const avatarKey=createPrivateObjectKey('avatar',owner,'image/webp');
+
+		await uploadPrivateObject('avatar',owner,avatarKey,Buffer.from('webp'),'image/webp');
+
+		expect(fetchMock).toHaveBeenCalledTimes(4);
+		expect(fetchMock.mock.calls[1][1]?.method).toBe('POST');
+		expect(String(fetchMock.mock.calls[3][0])).toContain('/storage/v1/object/profile-avatars/user_123/');
+	});
+
+	it('never changes an existing public bucket to private',async()=>{
+		vi.stubEnv('SUPABASE_URL','https://public-avatar-storage.example.test');
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','server-only-test-key');
+		const fetchMock=vi.fn(async()=>new Response(JSON.stringify({id:'profile-avatars',public:true}),{status:200}));
+		vi.stubGlobal('fetch',fetchMock);
+		const avatarKey=createPrivateObjectKey('avatar',owner,'image/webp');
+
+		await expect(uploadPrivateObject('avatar',owner,avatarKey,Buffer.from('webp'),'image/webp'))
+			.rejects.toMatchObject({status:503,message:'Configured file storage bucket must exist and be private.'});
+		expect(fetchMock).toHaveBeenCalledOnce();
+	});
+
 	it('uploads new KYC evidence only to the dedicated private project and bucket',async()=>{
 		vi.stubEnv('SUPABASE_URL','https://aurevia-main.example.test');
 		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','main-service-key');

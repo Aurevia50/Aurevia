@@ -113,10 +113,26 @@ async function verifyPrivateBucket(config:StorageConfiguration,bucket:string){
 	const cached=privateBucketCache.get(cacheKey);
 	if(cached&&cached.expiresAt>Date.now())return cached.promise;
 	const promise=(async()=>{
+		const areaConfig=bucket==='kyc-evidence'?areas.kyc:Object.values(areas).find(area=>area.bucket===bucket);
+		if(!areaConfig)throw new PrivateStorageError('Private storage bucket is not supported.',503);
 		let response:Response;
 		try{response=await storageFetch(config,`bucket/${encodeURIComponent(bucket)}`,{cache:'no-store',signal:AbortSignal.timeout(5_000)})}
 		catch{throw new PrivateStorageError('Private file storage is unavailable.',503)}
-		if(!response.ok)throw new PrivateStorageError('Private storage bucket is unavailable.',503);
+		if(response.status===404){
+			let createResponse:Response;
+			try{
+				createResponse=await storageFetch(config,'bucket',{
+					method:'POST',
+					cache:'no-store',
+					signal:AbortSignal.timeout(5_000),
+					body:JSON.stringify({id:bucket,name:bucket,public:false,fileSizeLimit:areaConfig.maxBytes}),
+				},'application/json');
+			}catch{throw new PrivateStorageError('Private storage bucket could not be created.',503)}
+			if(!createResponse.ok&&createResponse.status!==409)throw new PrivateStorageError(`Private storage bucket could not be created (HTTP ${createResponse.status}).`,503);
+			try{response=await storageFetch(config,`bucket/${encodeURIComponent(bucket)}`,{cache:'no-store',signal:AbortSignal.timeout(5_000)})}
+			catch{throw new PrivateStorageError('Private file storage is unavailable.',503)}
+		}
+		if(!response.ok)throw new PrivateStorageError(response.status===404?'Private storage bucket is missing.':response.status===401||response.status===403?'Server credentials cannot access the private storage bucket.':`Private storage bucket is unavailable (HTTP ${response.status}).`,503);
 		const result=await response.json() as {id?:string;public?:boolean};
 		if(result.id!==bucket||result.public!==false)throw new PrivateStorageError('Configured file storage bucket must exist and be private.',503);
 	})().catch(error=>{privateBucketCache.delete(cacheKey);throw error});
