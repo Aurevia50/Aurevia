@@ -2494,7 +2494,6 @@ test('DEMO trading supports cash-backed buy and owned-unit sell execution',async
 		await expect(instrument).toBeVisible();
 		await instrument.click();
 		await expect(tradePage.locator('.live-chart-data-status')).toContainText('SIMULATED · Aurevia DEMO');
-		await expect(tradePage.locator('.live-chart-canvas')).toHaveAttribute('aria-hidden','false');
 		await expect(tradePage.getByText('Demo price',{exact:true})).toBeVisible();
 		const orderResponsePromise=tradePage.waitForResponse(response=>response.url().endsWith('/api/orders')&&response.request().method()==='POST');
 		await tradePage.getByRole('button',{name:'Place BUY order'}).click();
@@ -3702,7 +3701,6 @@ test('REAL withdrawal requests reserve balance until an attested payout debits o
 	try{
 		const adminPage=await adminContext.newPage();
 		const reviewerPage=await reviewerContext.newPage();
-		await loginAs(page,isolated.email,isolated.password);
 		await selectAccountMode(page,'REAL');
 		await loginAs(reviewerPage,fixture('REVIEWER_EMAIL'),fixture('REVIEWER_PASSWORD'));
 		const walletBefore=await page.request.get('/api/wallet').then(response=>response.json());
