@@ -139,8 +139,13 @@ describe('central AI gateway',()=>{
 
 	it('selects only a catalog-present Gemini model from the explicit free allowlist',async()=>{
 		vi.stubEnv('AI_PROVIDER','gemini');
+		vi.stubEnv('AI_MODEL','gpt-6-luna');
 		vi.stubEnv('GEMINI_API_KEY','private-gemini-test-key');
-		vi.stubEnv('GEMINI_FREE_MODEL','gpt-6-luna');
+		vi.stubEnv('OPENROUTER_API_KEY','');
+		vi.stubEnv('OPENAI_API_KEY','');
+		vi.stubEnv('GROQ_API_KEY','');
+		vi.stubEnv('AI_BACKUP_PROVIDERS','');
+		vi.stubEnv('GEMINI_FREE_MODEL','gemini-2.5-flash');
 		vi.stubEnv('AI_FREE_MODEL_ALLOWLIST','gemini:gemini-2.5-flash');
 		const fetcher=vi.fn().mockResolvedValue(new Response(JSON.stringify({models:[
 			{name:'models/gemini-2.5-flash'},

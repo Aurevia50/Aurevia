@@ -50,12 +50,15 @@ function selectedProvider():AiProvider{
 
 function modelFor(provider:AiProvider){
 	if(provider==='openai')return '';
+	const providerModel=provider==='openrouter'
+		?process.env.OPENROUTER_FREE_MODEL?.trim()
+		:process.env[provider==='gemini'?'GEMINI_FREE_MODEL':'GROQ_FREE_MODEL']?.trim();
+	if(providerModel)return providerModel;
 	if(provider===selectedProvider()){
 		const configured=process.env.AI_MODEL?.trim();
 		if(configured)return configured;
 	}
-	if(provider==='openrouter')return process.env.OPENROUTER_FREE_MODEL?.trim()||'openrouter/free';
-	return process.env[provider==='gemini'?'GEMINI_FREE_MODEL':'GROQ_FREE_MODEL']?.trim()||'';
+	return provider==='openrouter'?'openrouter/free':'';
 }
 
 async function configuredAvailableBackups(){
