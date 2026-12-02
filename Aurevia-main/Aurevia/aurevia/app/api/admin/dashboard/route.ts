@@ -2,6 +2,7 @@ import {NextResponse} from 'next/server';
 import {AccountMode,FundingStatus,FundingType,InvestmentStatus,KycStatus,KycVerificationStatus,Prisma,SupportStatus,TierUpgradeStatus,UserStatus} from '@prisma/client';
 import {requireAdmin} from '@/lib/auth';
 import {db} from '@/lib/db';
+import {ADMIN_DASHBOARD_ACTIVITY_VISIBLE_SETTING} from '@/lib/admin-dashboard-settings';
 
 export const dynamic='force-dynamic';
 
@@ -60,7 +61,7 @@ export async function GET(){
 			depositsTotal,withdrawalsTotal,investmentsTotal,
 			investmentsCurrent,investmentsPrevious,
 			fundingDays,recentUsers,recentActivity,archivedActivity,dismissedActivity,
-			pendingDeposits,pendingWithdrawals,pendingKycCases,pendingTierReviews,openSupportCases,
+			pendingDeposits,pendingWithdrawals,pendingKycCases,pendingTierReviews,openSupportCases,activityVisibility,
 		]=await Promise.all([
 			db.user.count({where:activeUsersWhere}),
 			db.user.count({where:{...activeUsersWhere,createdAt:{gte:currentWeekStart,lt:tomorrow}}}),
@@ -122,6 +123,7 @@ export async function GET(){
 			db.kycVerification.count({where:{status:{in:[KycVerificationStatus.SUBMITTED,KycVerificationStatus.PENDING_REVIEW,KycVerificationStatus.NEEDS_REVIEW,KycVerificationStatus.RESUBMISSION_REQUIRED]}}}),
 			db.tierUpgradeRequest.count({where:{status:TierUpgradeStatus.PENDING_REVIEW}}),
 			db.supportConversation.count({where:{status:{in:[SupportStatus.OPEN,SupportStatus.IN_REVIEW,SupportStatus.AWAITING_ADMIN]}}}),
+			db.systemSetting.findUnique({where:{key:ADMIN_DASHBOARD_ACTIVITY_VISIBLE_SETTING},select:{value:true}}),
 		]);
 
 		const kyc={verified:0,pending:0,rejected:0};
@@ -183,6 +185,7 @@ export async function GET(){
 			recentActivity,
 			archivedActivity,
 			dismissedActivity:dismissedActivity.map(item=>item.auditLog),
+			showLiveActivity:activityVisibility?.value!=='false',
 			limitations:{
 				financialCurrency:'USD',
 				financialAccountMode:'REAL',

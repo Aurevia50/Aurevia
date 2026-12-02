@@ -5,6 +5,9 @@ const mocks=vi.hoisted(()=>({
 	auditLogFindUnique:vi.fn(),
 	dismissalUpsert:vi.fn(),
 	dismissalUpdateMany:vi.fn(),
+	systemSettingUpsert:vi.fn(),
+	auditLogCreate:vi.fn(),
+	transaction:vi.fn(),
 }));
 
 vi.mock('@/lib/auth',()=>({requireAdmin:mocks.requireAdmin}));
@@ -12,6 +15,7 @@ vi.mock('@/lib/db',()=>({
 	db:{
 		auditLog:{findUnique:mocks.auditLogFindUnique},
 		adminDashboardActivityDismissal:{upsert:mocks.dismissalUpsert,updateMany:mocks.dismissalUpdateMany},
+		$transaction:mocks.transaction,
 	},
 }));
 
@@ -27,6 +31,12 @@ beforeEach(()=>{
 	mocks.auditLogFindUnique.mockResolvedValue({id:'event-1'});
 	mocks.dismissalUpsert.mockResolvedValue({});
 	mocks.dismissalUpdateMany.mockResolvedValue({count:1});
+	mocks.systemSettingUpsert.mockResolvedValue({});
+	mocks.auditLogCreate.mockResolvedValue({});
+	mocks.transaction.mockImplementation(async callback=>callback({
+		systemSetting:{upsert:mocks.systemSettingUpsert},
+		auditLog:{create:mocks.auditLogCreate},
+	}));
 });
 
 describe('admin dashboard activity visibility',()=>{
@@ -66,5 +76,31 @@ describe('admin dashboard activity visibility',()=>{
 
 		expect(response.status).toBe(403);
 		expect(mocks.auditLogFindUnique).not.toHaveBeenCalled();
+	});
+
+	it('persists the dashboard visibility setting and audits the change',async()=>{
+		const response=await POST(request({dashboardVisible:false}));
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({dashboardVisible:false});
+		expect(mocks.systemSettingUpsert).toHaveBeenCalledWith({
+			where:{key:'admin_dashboard_activity_visible'},
+			create:{key:'admin_dashboard_activity_visible',value:'false'},
+			update:{value:'false'},
+		});
+		expect(mocks.auditLogCreate).toHaveBeenCalledWith({data:{
+			actorId:'admin-1',
+			action:'ADMIN_DASHBOARD_ACTIVITY_VISIBILITY_CHANGED',
+			entity:'SYSTEM_SETTING',
+			entityId:'admin_dashboard_activity_visible',
+			metadata:{dashboardVisible:false},
+		}});
+	});
+
+	it('rejects invalid dashboard visibility without saving',async()=>{
+		const response=await POST(request({dashboardVisible:'false'}));
+
+		expect(response.status).toBe(400);
+		expect(mocks.systemSettingUpsert).not.toHaveBeenCalled();
 	});
 });

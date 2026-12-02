@@ -2,7 +2,7 @@
 
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
-import {Activity,ArrowDownRight,ArrowRight,ArrowUpRight,BriefcaseBusiness,CheckCircle2,RefreshCw,Send,Settings,ShieldCheck,Sparkles,UsersRound,WalletCards} from 'lucide-react';
+import {Activity,ArrowDownRight,ArrowRight,ArrowUpRight,BriefcaseBusiness,CheckCircle2,Eye,EyeOff,RefreshCw,Send,Settings,ShieldCheck,Sparkles,UsersRound,WalletCards} from 'lucide-react';
 import AdminUserPhoto from '@/components/AdminUserPhoto';
 
 type DashboardData={
@@ -21,6 +21,7 @@ type DashboardData={
 	recentActivity:DashboardActivity[];
 	archivedActivity:DashboardActivity[];
 	dismissedActivity:DashboardActivity[];
+	showLiveActivity:boolean;
 	limitations:{financialCurrency:string;financialAccountMode:string;investmentTotalMeaning:string;accountTypesMeaning:string};
 };
 
@@ -193,6 +194,7 @@ export default function AdminDashboard(){
 	const [error,setError]=useState('');
 	const [activityError,setActivityError]=useState('');
 	const [activityBusyId,setActivityBusyId]=useState('');
+	const [activityVisibilityBusy,setActivityVisibilityBusy]=useState(false);
 
 	const load=useCallback(async(showLoading=true)=>{
 		if(showLoading)setLoading(true);
@@ -248,6 +250,17 @@ export default function AdminDashboard(){
 		}catch(exception){setActivityError(exception instanceof Error?exception.message:'Unable to update activity visibility.')}
 		finally{setActivityBusyId('')}
 	};
+	const setDashboardActivityVisibility=async(dashboardVisible:boolean)=>{
+		if(!data||activityVisibilityBusy||data.showLiveActivity===dashboardVisible)return;
+		setActivityVisibilityBusy(true);setActivityError('');
+		try{
+			const response=await fetch('/api/admin/dashboard/activity',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({dashboardVisible})});
+			const result=await response.json();
+			if(!response.ok)throw new Error(result.error||'Unable to update dashboard activity visibility.');
+			setData(current=>current?{...current,showLiveActivity:dashboardVisible}:current);
+		}catch(exception){setActivityError(exception instanceof Error?exception.message:'Unable to update dashboard activity visibility.')}
+		finally{setActivityVisibilityBusy(false)}
+	};
 
 	return <main className="account-page admin-dashboard-page">
 		<header className="admin-dashboard-heading">
@@ -302,15 +315,27 @@ export default function AdminDashboard(){
 					{data.recentUsers.length===0&&<p className="admin-empty-state">No active users.</p>}
 				</section>
 				<section className="admin-panel admin-activity-panel" aria-labelledby="admin-activity-heading">
-					<header className="admin-panel-heading"><div><p className="admin-eyebrow">ADMIN ACTIVITY · PAST 24 HOURS</p><h2 id="admin-activity-heading">Live activity</h2></div><Link href="/admin/audit-logs" className="admin-panel-link">Audit log <ArrowRight size={14}/></Link></header>
+					<header className="admin-panel-heading">
+						<div><p className="admin-eyebrow">ADMIN ACTIVITY · PAST 24 HOURS</p><h2 id="admin-activity-heading">Live activity</h2></div>
+						<div className="flex flex-wrap items-center gap-2">
+							<button type="button" className="btn min-h-10 bg-white/5" aria-controls="admin-live-activity-content" aria-expanded={data.showLiveActivity} disabled={activityVisibilityBusy} onClick={()=>void setDashboardActivityVisibility(!data.showLiveActivity)}>
+								{data.showLiveActivity?<EyeOff size={14}/>:<Eye size={14}/>}
+								{activityVisibilityBusy?'Saving…':data.showLiveActivity?'Hide activity':'Show activity'}
+							</button>
+							<Link href="/admin/audit-logs" className="admin-panel-link">Audit log <ArrowRight size={14}/></Link>
+						</div>
+					</header>
 					{activityError&&<p className="admin-dashboard-error" role="alert">{activityError}</p>}
-					{visibleLiveActivity.length?<ol className="admin-activity-list">{visibleLiveActivity.map(event=><ActivityRow key={event.id} event={event} reference={new Date(data.generatedAt).getTime()} hidden={false} busy={activityBusyId===event.id} onToggle={setActivityVisibility}/>)}</ol>:<p className="admin-empty-state">No audit activity in the past 24 hours.</p>}
-					<details className="admin-activity-hidden">
-						<summary>Archived activity · {archivedActivityDays.reduce((count,[,events])=>count+events.length,0)} records by date</summary>
-						{archivedActivityDays.length?archivedActivityDays.map(([date,events])=><div className="admin-activity-day" key={date}><h3>{new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined,{dateStyle:'full',timeZone:'UTC'})} · {events.length}</h3><ol className="admin-activity-list">{events.map(event=><ActivityRow key={event.id} event={event} reference={new Date(data.generatedAt).getTime()} hidden={false} busy={activityBusyId===event.id} onToggle={setActivityVisibility}/>)}</ol></div>):<p className="admin-empty-state">No archived activity.</p>}
-					</details>
-					{data.dismissedActivity.length>0&&<details className="admin-activity-hidden"><summary>Hidden from dashboard · {data.dismissedActivity.length} records</summary><ol className="admin-activity-list">{data.dismissedActivity.map(event=><ActivityRow key={event.id} event={event} reference={new Date(data.generatedAt).getTime()} hidden busy={activityBusyId===event.id} onToggle={setActivityVisibility}/>)}</ol></details>}
-					<p className="admin-panel-note">Older activity is archived by date; hiding only removes it from this view, while audit history remains. This dashboard refreshes every minute.</p>
+					<div id="admin-live-activity-content" hidden={!data.showLiveActivity}>
+						{visibleLiveActivity.length?<ol className="admin-activity-list">{visibleLiveActivity.map(event=><ActivityRow key={event.id} event={event} reference={new Date(data.generatedAt).getTime()} hidden={false} busy={activityBusyId===event.id} onToggle={setActivityVisibility}/>)}</ol>:<p className="admin-empty-state">No audit activity in the past 24 hours.</p>}
+						<details className="admin-activity-hidden">
+							<summary>Archived activity · {archivedActivityDays.reduce((count,[,events])=>count+events.length,0)} records by date</summary>
+							{archivedActivityDays.length?archivedActivityDays.map(([date,events])=><div className="admin-activity-day" key={date}><h3>{new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined,{dateStyle:'full',timeZone:'UTC'})} · {events.length}</h3><ol className="admin-activity-list">{events.map(event=><ActivityRow key={event.id} event={event} reference={new Date(data.generatedAt).getTime()} hidden={false} busy={activityBusyId===event.id} onToggle={setActivityVisibility}/>)}</ol></div>):<p className="admin-empty-state">No archived activity.</p>}
+						</details>
+						{data.dismissedActivity.length>0&&<details className="admin-activity-hidden"><summary>Hidden from dashboard · {data.dismissedActivity.length} records</summary><ol className="admin-activity-list">{data.dismissedActivity.map(event=><ActivityRow key={event.id} event={event} reference={new Date(data.generatedAt).getTime()} hidden busy={activityBusyId===event.id} onToggle={setActivityVisibility}/>)}</ol></details>}
+						<p className="admin-panel-note">Older activity is archived by date; hiding only removes it from this view, while audit history remains. This dashboard refreshes every minute. Visibility is saved until changed.</p>
+					</div>
+					{!data.showLiveActivity&&<p className="admin-panel-note">Live activity is hidden. Show it any time; this setting is saved until changed.</p>}
 				</section>
 			</div>
 		</>}
