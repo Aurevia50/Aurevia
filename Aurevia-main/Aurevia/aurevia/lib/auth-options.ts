@@ -33,7 +33,6 @@ function safeAuditError(error:unknown){
   return /^[A-Z0-9_]{2,32}$/.test(code)?code:error instanceof Error?error.name:'UnknownError';
 }
 const AUTH_SESSION_VALIDATION_TIMEOUT_MS=2_500;
-const AUTH_SESSION_REVALIDATION_INTERVAL_MS=15_000;
 const AUTH_SESSION_DATABASE_GRACE_MS=60_000;
 type AuthDatabaseQueryTiming={operation:string;durationMs:number};
 type AuthDatabaseMetrics={waitMs:number;queryCount:number;queries:AuthDatabaseQueryTiming[]};
@@ -102,14 +101,6 @@ function canUseDatabaseGrace(error:unknown,token:{id?:unknown;role?:unknown;sess
     &&(token.role==='USER'||token.role==='ADMIN')
     &&typeof token.sessionId==='string'&&token.sessionId.length>0
     &&typeof validatedAt==='number'&&Date.now()>=validatedAt&&Date.now()-validatedAt<=AUTH_SESSION_DATABASE_GRACE_MS;
-}
-function hasRecentAuthSessionValidation(token:{id?:unknown;role?:unknown;sessionId?:unknown;authValidatedAt?:unknown}){
-  const validatedAt=token.authValidatedAt;
-  const age=typeof validatedAt==='number'?Date.now()-validatedAt:Infinity;
-  return typeof token.id==='string'&&token.id.length>0
-    &&(token.role==='USER'||token.role==='ADMIN')
-    &&typeof token.sessionId==='string'&&token.sessionId.length>0
-    &&age>=0&&age<AUTH_SESSION_REVALIDATION_INTERVAL_MS;
 }
 function getSessionValidationRows(userId:string,sessionId:unknown,startedAt:number,metrics:AuthDatabaseMetrics){
   const sessionHash=typeof sessionId==='string'?hashSessionId(sessionId):null;
@@ -339,7 +330,6 @@ export const authOptions:NextAuthOptions={
     async jwt({token,user,trigger}){
       if(user){token.id=user.id;token.name=user.name;token.email=user.email;token.role=user.role;token.accountMode=user.accountMode;token.sessionId=user.sessionId;token.rememberDevice=user.rememberDevice===true;token.authValidatedAt=Date.now();}
       if(!token.id)return token;
-      if(!user&&trigger!=='update'&&hasRecentAuthSessionValidation(token))return token;
       const sessionMaxAgeSeconds=getAuthSessionMaxAge(token.rememberDevice===true);
       const startedAt=performance.now();
       const metrics:AuthDatabaseMetrics={waitMs:0,queryCount:0,queries:[]};

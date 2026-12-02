@@ -20,9 +20,9 @@ export async function GET(){
 		const sessions=await db.securitySession.findMany({
 			where:{userId:user.id,revokedAt:null,expiresAt:{gt:new Date()}},
 			orderBy:{lastActivityAt:'desc'},
-			select:{id:true,sessionHash:true,deviceLabel:true,createdAt:true,lastActivityAt:true,expiresAt:true},
+			select:{id:true,sessionHash:true,deviceIdHash:true,deviceLabel:true,createdAt:true,lastActivityAt:true,expiresAt:true},
 		});
-		return NextResponse.json({sessions:sessions.map(({sessionHash,...session})=>({...session,current:sessionHash===currentHash}))},{headers:{'Cache-Control':'private, no-store'}});
+		return NextResponse.json({sessions:sessions.map(({sessionHash,deviceIdHash,...session})=>({...session,deviceAssociated:!!deviceIdHash,current:sessionHash===currentHash}))},{headers:{'Cache-Control':'private, no-store'}});
 	}catch(error){
 		if(error instanceof Error&&error.message==='UNAUTHORIZED')return NextResponse.json({error:'Unauthorized'},{status:401});
 		if(error instanceof Error&&error.message==='FORBIDDEN')return NextResponse.json({error:'Forbidden'},{status:403});

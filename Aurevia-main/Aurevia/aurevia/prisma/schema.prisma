@@ -376,6 +376,7 @@ model User {
   preferredDisplayCurrency         String                            @default("USD")
   displayCurrencyMode              String                            @default("AUTO")
   marketWatchlistSnapshot          MarketWatchlistSnapshot?
+  workspacePreferenceSnapshot      WorkspacePreferenceSnapshot?
   approvedTier                     Int                               @default(1)
   status                           UserStatus                        @default(ACTIVE)
   twoFactorEnabled                 Boolean                           @default(false)
@@ -526,6 +527,7 @@ model SecuritySession {
   id                   String    @id @default(cuid())
   userId               String
   sessionHash          String    @unique
+  deviceIdHash         String?
   deviceLabel          String?
   userAgent            String?
   createdAt            DateTime  @default(now())
@@ -538,6 +540,7 @@ model SecuritySession {
   user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt, expiresAt])
+  @@index([userId, deviceIdHash])
 }
 
 model TrustedDevice {
@@ -1145,6 +1148,14 @@ model LedgerAccount {
 }
 
 model MarketWatchlistSnapshot {
+  userId    String   @id
+  state     Json
+  revision  Int      @default(1)
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model WorkspacePreferenceSnapshot {
   userId    String   @id
   state     Json
   revision  Int      @default(1)

@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import {useEffect,useRef,useState} from 'react';
+import {usePathname} from 'next/navigation';
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -13,6 +14,7 @@ type InstallPlatform='ios'|'android'|'macos-safari'|'chromium'|null;
 const DISMISS_KEY='aurevia-pwa-install-dismissed';
 
 export default function PwaInstallPrompt(){
+  const pathname=usePathname();
   const [prompt,setPrompt]=useState<BeforeInstallPromptEvent | null>(null);
   const [visible,setVisible]=useState(false);
   const [manualInstall,setManualInstall]=useState(false);
@@ -23,6 +25,9 @@ export default function PwaInstallPrompt(){
 
   useEffect(()=>{
     if(typeof window==='undefined')return;
+    const protectedPath=pathname==='/'?false:
+      pathname?.startsWith('/dashboard')||pathname?.startsWith('/markets')||pathname?.startsWith('/trade')||pathname?.startsWith('/portfolio')||pathname?.startsWith('/wallet')||pathname?.startsWith('/orders')||pathname?.startsWith('/settings')||pathname?.startsWith('/notifications')||pathname?.startsWith('/activity')||pathname?.startsWith('/kyc')||pathname?.startsWith('/admin')||pathname?.startsWith('/login')||pathname?.startsWith('/register')||pathname?.startsWith('/forgot-password')||pathname?.startsWith('/reset-password');
+    if(protectedPath){setVisible(false);setUpdateAvailable(false);return}
     let updateFoundListener:(()=>void)|undefined;
     let cancelled=false;
     const userAgent=window.navigator.userAgent;
@@ -135,7 +140,7 @@ export default function PwaInstallPrompt(){
       }
       cancelled=true;
     };
-  },[]);
+  },[pathname]);
 
   if(!visible&&!updateAvailable)return null;
 

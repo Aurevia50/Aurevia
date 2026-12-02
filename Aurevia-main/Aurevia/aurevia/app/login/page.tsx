@@ -28,7 +28,7 @@ export default function Login(){
 	const [loginSuccess,setLoginSuccess]=useState(false);
 	const [callbackUrl,setCallbackUrl]=useState('/dashboard');
 	const [busy,setBusy]=useState(false);
-	const {update}=useSession();
+	const {data:session,status,update}=useSession();
 
 	useEffect(()=>{
 		const query=new URLSearchParams(window.location.search);
@@ -73,6 +73,11 @@ export default function Login(){
 		setCallbackUrl(safeInternalPath(query.get('callbackUrl')||'/dashboard','/dashboard',window.location.origin));
 		return()=>{active=false};
 	},[]);
+
+	useEffect(()=>{
+		if(status!=='authenticated'||!session?.user?.id)return;
+		router.replace(session.user.role==='ADMIN'?'/admin':callbackUrl);
+	},[callbackUrl,router,session?.user?.id,session?.user?.role,status]);
 
 	async function submit(event:FormEvent<HTMLFormElement>){
 		event.preventDefault();if(busy)return;setBusy(true);setError('');setLoginSuccess(false);

@@ -93,7 +93,7 @@ describe('mode-scoped order book route',()=>{
 
 		expect(response.status).toBe(200);
 		expect(result).toMatchObject({
-			kind:'TOP_OF_BOOK',symbol:'AAPL',last:null,bid:null,ask:null,source:'Aurevia Internal',
+			kind:'TOP_OF_BOOK',symbol:'AAPL',last:null,bid:null,ask:null,source:null,
 			error:expect.stringContaining('No synthetic'),
 		});
 		expect(result).not.toHaveProperty('bids');
@@ -107,7 +107,7 @@ describe('mode-scoped order book route',()=>{
 		const result=await response.json();
 
 		expect(result).toMatchObject({
-			kind:'TOP_OF_BOOK',bid:null,ask:null,
+			kind:'TOP_OF_BOOK',bid:null,ask:null,source:null,quoteSource:'Twelve Data',
 			error:expect.stringContaining('unavailable from the active provider'),
 		});
 	});

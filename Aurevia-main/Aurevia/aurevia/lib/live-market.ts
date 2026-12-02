@@ -84,7 +84,6 @@ export const TIMEFRAMES=[
 export type TimeframeId=(typeof TIMEFRAMES)[number]['id'];
 export const CHART_TIMEFRAMES=[
 	{id:'1m',label:'1m'},
-	{id:'3m',label:'3m'},
 	{id:'5m',label:'5m'},
 	{id:'15m',label:'15m'},
 	{id:'30m',label:'30m'},

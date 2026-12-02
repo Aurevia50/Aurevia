@@ -1,6 +1,7 @@
 'use client';
 import {FormEvent,useEffect,useState} from 'react';
 import {signIn,useSession} from 'next-auth/react';
+import {useRouter} from 'next/navigation';
 import Image from 'next/image';
 import {Eye,EyeOff} from 'lucide-react';
 import {safeInternalPath} from '@/lib/navigation';
@@ -12,6 +13,7 @@ import {safeInternalPath} from '@/lib/navigation';
  * Existing wording is preserved.
  */
 export default function AdminLogin(){
+ const router=useRouter();
  const [identifier,setIdentifier]=useState('');
  const [password,setPassword]=useState('');
  const [showPassword,setShowPassword]=useState(false);
@@ -19,11 +21,14 @@ export default function AdminLogin(){
  const [replaceSession,setReplaceSession]=useState(false);
  const [busy,setBusy]=useState(false);
  const [callbackUrl,setCallbackUrl]=useState('/admin');
- const {update}=useSession();
+ const {data:session,status,update}=useSession();
  useEffect(()=>{
   const requested=safeInternalPath(new URLSearchParams(window.location.search).get('callbackUrl')||'/admin','/admin',window.location.origin);
   setCallbackUrl(requested==='/admin'||requested.startsWith('/admin/')?requested:'/admin');
  },[]);
+ useEffect(()=>{
+  if(status==='authenticated'&&session?.user?.id&&session.user.role==='ADMIN')router.replace(callbackUrl);
+ },[callbackUrl,router,session?.user?.id,session?.user?.role,status]);
  async function submit(e:FormEvent){
    e.preventDefault();
    if(busy)return;

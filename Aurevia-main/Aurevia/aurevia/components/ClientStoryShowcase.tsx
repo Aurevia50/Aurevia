@@ -4,7 +4,7 @@ import {useEffect,useRef,useState} from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {ArrowLeft,ArrowRight,ArrowUpRight,ShieldCheck} from 'lucide-react';
-import {A11y,Autoplay,EffectFade} from 'swiper/modules';
+import {A11y,EffectFade} from 'swiper/modules';
 import {Swiper,SwiperSlide} from 'swiper/react';
 import type {Swiper as SwiperInstance} from 'swiper';
 import ClientStoryRating from '@/components/ClientStoryRating';
@@ -66,10 +66,15 @@ export default function ClientStoryShowcase(){
 	},[reloadKey]);
 
 	useEffect(()=>{
-		const autoplay=swiperRef.current?.autoplay;
-		if(!autoplay)return;
-		if(reducedMotion||stories.length<2)autoplay.stop();
-		else autoplay.start();
+		if(reducedMotion||stories.length<2)return;
+		const timer=window.setInterval(()=>{
+			if(document.visibilityState==='visible'){
+				const swiper=swiperRef.current;
+				if(swiper)swiper.slideNext();
+				setIndex(current=>(current+1)%stories.length);
+			}
+		},AUTOPLAY_DELAY_MS);
+		return ()=>window.clearInterval(timer);
 	},[reducedMotion,stories.length]);
 
 	const current=stories[index]??null;
@@ -100,21 +105,15 @@ export default function ClientStoryShowcase(){
 			{!loading&&!error&&current&&(
 				<div className="client-story-carousel" role="region" aria-label="Customer testimonials" aria-roledescription="carousel">
 					<Swiper
-						modules={[A11y,Autoplay,EffectFade]}
+						modules={[A11y,EffectFade]}
 						className="client-story-swiper"
 						slidesPerView={1}
 						loop={stories.length>1}
 						effect="fade"
 						fadeEffect={{crossFade:true}}
 						speed={reducedMotion?0:TRANSITION_MS}
-						autoplay={stories.length>1&&!reducedMotion?{
-							delay:AUTOPLAY_DELAY_MS,
-							disableOnInteraction:false,
-							pauseOnMouseEnter:true,
-							stopOnLastSlide:false,
-						}:false}
 						a11y={{enabled:true,containerMessage:'Customer testimonials',slideLabelMessage:'Testimonial {{index}} of {{slidesLength}}'}}
-						onSwiper={swiper=>{swiperRef.current=swiper;if(!reducedMotion&&stories.length>1)swiper.autoplay.start()}}
+						onSwiper={swiper=>{swiperRef.current=swiper}}
 						onBeforeDestroy={()=>{swiperRef.current=null}}
 						onSlideChange={swiper=>setIndex(swiper.realIndex)}
 					>

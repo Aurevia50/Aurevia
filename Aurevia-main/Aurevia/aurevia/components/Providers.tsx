@@ -14,13 +14,32 @@ import {ThemeProvider} from '@/lib/theme-context';
 import type {Theme} from '@/lib/theme';
 import {DisplayCurrencyProvider} from '@/lib/display-currency-context';
 import type {DisplayCurrency,DisplayCurrencyMode} from '@/lib/display-currency';
+import WorkspaceContinuity from '@/components/WorkspaceContinuity';
+import NetworkStatus from '@/components/NetworkStatus';
+import WorkspacePreferenceSync from '@/components/WorkspacePreferenceSync';
 
 export default function Providers({children,initialLocale,initialTheme,initialUserId,initialSession,initialDisplayCurrency,initialDisplayCurrencyMode,initialCountry}:{children:ReactNode;initialLocale:Locale;initialTheme:Theme;initialUserId:string|null;initialSession:Session|null|undefined;initialDisplayCurrency:DisplayCurrency;initialDisplayCurrencyMode:DisplayCurrencyMode;initialCountry:string|null}){
   const pathname=usePathname();
   const isAuthenticationPage=pathname==='/login'||pathname==='/register';
   const [queryClient]=useState(()=>new QueryClient({
-    defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}},
+    defaultOptions:{queries:{retry:false,refetchOnWindowFocus:true,refetchOnReconnect:true}},
   }));
 
-  return <SessionProvider session={initialSession}><QueryClientProvider client={queryClient}><DisplayCurrencyProvider initialCurrency={initialDisplayCurrency} initialMode={initialDisplayCurrencyMode} initialCountry={initialCountry} initialUserId={initialUserId}><ThemeProvider initialTheme={initialTheme}><LocaleProvider initialLocale={normalizeLocale(initialLocale)}><PolicyConsentGate initialUserId={initialUserId}>{children}{!pathname.startsWith('/admin')&&<><FloatingSupportChat/>{!isAuthenticationPage&&<PwaInstallPrompt/>}</>}</PolicyConsentGate></LocaleProvider></ThemeProvider></DisplayCurrencyProvider></QueryClientProvider></SessionProvider>;
+  return <SessionProvider session={initialSession}>
+    <WorkspaceContinuity/>
+    <NetworkStatus/>
+    <QueryClientProvider client={queryClient}>
+      <PolicyConsentGate initialUserId={initialUserId}>
+        <DisplayCurrencyProvider initialCurrency={initialDisplayCurrency} initialMode={initialDisplayCurrencyMode} initialCountry={initialCountry} initialUserId={initialUserId}>
+          <ThemeProvider initialTheme={initialTheme}>
+            <LocaleProvider initialLocale={normalizeLocale(initialLocale)}>
+              {children}
+              <WorkspacePreferenceSync/>
+              {!pathname.startsWith('/admin')&&<><FloatingSupportChat/>{!isAuthenticationPage&&<PwaInstallPrompt/>}</>}
+            </LocaleProvider>
+          </ThemeProvider>
+        </DisplayCurrencyProvider>
+      </PolicyConsentGate>
+    </QueryClientProvider>
+  </SessionProvider>;
 }

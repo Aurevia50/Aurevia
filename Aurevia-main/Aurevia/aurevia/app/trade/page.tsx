@@ -1,5 +1,5 @@
 "use client";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import dynamic from "next/dynamic";
 import Nav from "@/components/Nav";
@@ -8,6 +8,7 @@ import {TIMEFRAMES,getMarketAssetForTradingSymbol,isExternalMarketDataSource,isM
 import {normalizeDemoTradeCandles} from "@/lib/demo-trade-chart";
 import {createQuoteOnlyCandle} from "@/lib/chart-candles";
 import {marketHistoryCacheKey,readMarketHistoryCache,writeMarketHistoryCache,type MarketHistoryResponse} from "@/lib/market-history-cache";
+import {getOrCreateDeviceId,readWorkspaceState,workspaceStorageKey,writeWorkspaceState} from "@/lib/workspace-persistence";
 import {MINIMUM_ORDER_NOTIONAL_USD} from "@/lib/trade-constants";
 import { useTradingStore } from "@/lib/store";
 import { io, type Socket } from "socket.io-client";
@@ -128,8 +129,22 @@ export default function Trade() {
   const { translate } = useLocale();
   const {data:session,status:sessionStatus}=useSession();
   const [items, setItems] = useState<I[]>([]);
+  const [marketOwnerUserId,setMarketOwnerUserId]=useState('');
   const updateStore = useTradingStore((s) => s.updatePrices);
   const [selected, setSelected] = useState("");
+  const chooseMarketForSession=useCallback((market:I[])=>{
+    const userId=session?.user?.id;
+    if(userId){
+      try{
+        const key=workspaceStorageKey(getOrCreateDeviceId(),userId);
+        const preferred=readWorkspaceState(localStorage,key)?.selectedMarket;
+        if(preferred&&market.some(item=>item.id===preferred))return preferred;
+      }catch(error){
+        console.warn("Trading market preference could not be restored.",error instanceof Error?error.name:"UnknownError");
+      }
+    }
+    return market[0]?.id||"";
+  },[session?.user?.id]);
   const [side, setSide] = useState<"BUY" | "SELL">("BUY");
   const [type, setType] = useState<"MARKET" | "LIMIT" | "STOP">("MARKET");
   const [orderAmount, setOrderAmount] = useState(String(MINIMUM_ORDER_NOTIONAL_USD));
@@ -161,6 +176,16 @@ export default function Trade() {
   const currentLiveQuote=useRef<MarketQuote|undefined>(undefined);
   const currentChartPrice=useRef<number|undefined>(undefined);
   const orderTicketRef=useRef<HTMLElement|null>(null);
+  useEffect(()=>{
+    if(!session?.user?.id||marketOwnerUserId!==session.user.id||!selected||!items.some(item=>item.id===selected))return;
+    try{
+      const key=workspaceStorageKey(getOrCreateDeviceId(),session.user.id);
+      const saved=readWorkspaceState(localStorage,key);
+      writeWorkspaceState(localStorage,key,{...saved,selectedMarket:selected});
+    }catch(error){
+      console.warn("Trading market preference could not be saved.",error instanceof Error?error.name:"UnknownError");
+    }
+  },[items,marketOwnerUserId,selected,session?.user?.id]);
   useEffect(()=>{
     const refresh=()=>setClock(Date.now());
     refresh();
@@ -194,6 +219,7 @@ export default function Trade() {
     setOrders([]);
     setPositions([]);
     setItems([]);
+    setMarketOwnerUserId('');
     setSelected("");
     setMessage(null);
     const marketPromise=fetch("/api/market",{cache:"no-store"})
@@ -201,7 +227,8 @@ export default function Trade() {
       .then(market=>{
         if(!active)return;
         setItems(market);
-        setSelected(current=>market.some(item=>item.id===current)?current:market[0]?.id||"");
+        setMarketOwnerUserId(session?.user?.id||'');
+        setSelected(current=>market.some(item=>item.id===current)?current:chooseMarketForSession(market));
         if(activeMode==="REAL"&&!market.length)setMessage({text:"Current market quotes are unavailable. Refresh to try again.",kind:'info'});
       })
       .catch(()=>{
@@ -225,7 +252,8 @@ export default function Trade() {
           void marketPromise.then(()=>loadTradingMarkets(activeMode!)).then(market=>{
             if(!active)return;
             setItems(market);
-            setSelected(current=>market.some(item=>item.id===current)?current:market[0]?.id||"");
+            setMarketOwnerUserId(session?.user?.id||'');
+            setSelected(current=>market.some(item=>item.id===current)?current:chooseMarketForSession(market));
           }).catch(()=>{if(active)setMessage({text:"Market quotes could not load. Refresh to try again.",kind:'error'})});
         }else setAccountMode(currencyWalletData.accountMode);
         const [orderData,positionData]=await Promise.all([
@@ -264,7 +292,8 @@ export default function Trade() {
         const market=await loadTradingMarkets(activeMode);
         if(!active)return;
         setItems(market);
-        setSelected(current=>market.some(item=>item.id===current)?current:market[0]?.id||"");
+        setMarketOwnerUserId(session?.user?.id||'');
+        setSelected(current=>market.some(item=>item.id===current)?current:chooseMarketForSession(market));
         if(activeMode==="DEMO")updateStore(market);
         if(activeMode==="REAL"&&!market.length)setMessage({text:"Current market quotes are unavailable. Refresh to try again.",kind:'info'});
         else setMessage(current=>current?.text.startsWith("Current market quotes")||current?.text.startsWith("Market quotes")?null:current);
@@ -279,7 +308,7 @@ export default function Trade() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [updateStore,sessionStatus,session?.user?.accountMode]);
+  }, [chooseMarketForSession,updateStore,sessionStatus,session?.user?.accountMode,session?.user?.id]);
   useEffect(()=>{
     if(accountMode!=="REAL"&&accountMode!=="DEMO"){
       return;
@@ -695,7 +724,7 @@ export default function Trade() {
                     <p className="muted">Best bid and ask only. Level 2 market depth is not provided. Provider updates depend on market hours and availability.</p>
                     <div className="flex justify-between text-loss"><span>Best ask</span><b>{(book.ask===undefined?cur?.ask:book.ask)?.toLocaleString(undefined,{maximumFractionDigits:6})??"Unavailable"}</b></div>
                     <div className="flex justify-between text-profit"><span>Best bid</span><b>{(book.bid===undefined?cur?.bid:book.bid)?.toLocaleString(undefined,{maximumFractionDigits:6})??"Unavailable"}</b></div>
-                    {book.source&&<p className="muted">Top-of-book source: {book.source}{formatBookUpdate(book.updatedAt)?` · ${book.timestampKind==='OBSERVED'?'Observed':'Provider time'} ${formatBookUpdate(book.updatedAt)}`:''}</p>}
+                    {(book.source||book.quoteSource)&&<p className="muted">{book.source?`Top-of-book source: ${book.source}`:`Market quote source: ${book.quoteSource}`}{formatBookUpdate(book.updatedAt)?` · ${book.timestampKind==='OBSERVED'?'Observed':'Provider time'} ${formatBookUpdate(book.updatedAt)}`:''}</p>}
                     {book.error&&<div className="trade-inline-notice" role="status"><span>{book.error}</span><button type="button" aria-label="Dismiss market data notice" onClick={()=>setBook(current=>({...current,error:undefined}))}><X size={15}/></button></div>}
                   </div>
                   :<div className="trade-demo-book mt-3 text-xs" aria-label="Simulated DEMO order book">

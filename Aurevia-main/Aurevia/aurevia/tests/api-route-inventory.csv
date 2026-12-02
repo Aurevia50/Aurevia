@@ -191,3 +191,6 @@ path,methods,direct_handler_test_status,direct_test_files,authentication,authori
 /api/settings/phone-verification/send,POST,,,,,,,,,,PASS,Unauthenticated empty request only; see the API route smoke test.,Static route/security behavior not reviewed for this entry.
 /api/settings/phone-verification/verify,POST,,,,,,,,,,PASS,Unauthenticated empty request only; see the API route smoke test.,Static route/security behavior not reviewed for this entry.
 /api/wallet/transactions,GET,,,,,,,,,,PASS,Unauthenticated empty request only; see the API route smoke test.,Static route/security behavior not reviewed for this entry.
+/api/account/workspace-preferences,"GET,PUT",,,,,,,,,,PASS,Unauthenticated empty request only; workspace snapshot routes require an authenticated user.,Static route/security behavior not reviewed for this entry.
+/api/security/sessions/device,PUT,,,,,,,,,,PASS,Unauthenticated empty request only; device association requires an authenticated session.,Static route/security behavior not reviewed for this entry.
+/api/client-stories/[storyId]/engagement,POST,,,,,,,,,,PASS,Unauthenticated empty request only; engagement recording rejects unpublished stories.,Static route/security behavior not reviewed for this entry.
