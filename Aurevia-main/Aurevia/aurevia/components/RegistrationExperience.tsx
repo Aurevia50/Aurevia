@@ -475,7 +475,7 @@ export default function RegistrationExperience(){
 
 	return <main className="registration-app">
 		<header className="registration-mobile-header">
-			<Link href="/" className="registration-brand">
+			<Link href="/" className="registration-brand" aria-label="Aurevia home">
 				<Image src="/aurevia-logo.png" alt="" width={39} height={39}/>
 				<span><b>Aurevia</b><small>EXCHANGE</small></span>
 			</Link>
@@ -483,7 +483,7 @@ export default function RegistrationExperience(){
 		</header>
 		<div className="registration-layout">
 			<aside className="registration-intro" aria-label="About Aurevia account setup">
-				<Link href="/" className="registration-brand registration-desktop-brand">
+				<Link href="/" className="registration-brand registration-desktop-brand" aria-label="Aurevia home">
 					<Image src="/aurevia-logo.png" alt="" width={48} height={48}/>
 					<span><b>Aurevia</b><small>EXCHANGE</small></span>
 				</Link>

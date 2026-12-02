@@ -13,16 +13,59 @@ const schema=z.object({
 	password:z.string().min(1).max(128),
 });
 
+type SessionListRow={
+	id:string;
+	sessionHash:string;
+	deviceIdHash?:string|null;
+	deviceLabel:string|null;
+	createdAt:Date;
+	lastActivityAt:Date;
+	expiresAt:Date;
+};
+
+function isMissingDeviceAssociationColumn(error:unknown){
+	if(!error||typeof error!=='object')return false;
+	const databaseError=error as {code?:unknown;meta?:{column?:unknown}};
+	return databaseError.code==='P2022'&&typeof databaseError.meta?.column==='string'&&databaseError.meta.column.replaceAll('"','').endsWith('deviceIdHash');
+}
+
 export async function GET(){
 	try{
 		const user=await requireUser();
 		const currentHash=user.sessionHash;
-		const sessions=await db.securitySession.findMany({
-			where:{userId:user.id,revokedAt:null,expiresAt:{gt:new Date()}},
-			orderBy:{lastActivityAt:'desc'},
-			select:{id:true,sessionHash:true,deviceIdHash:true,deviceLabel:true,createdAt:true,lastActivityAt:true,expiresAt:true},
-		});
-		return NextResponse.json({sessions:sessions.map(({sessionHash,deviceIdHash,...session})=>({...session,deviceAssociated:!!deviceIdHash,current:sessionHash===currentHash}))},{headers:{'Cache-Control':'private, no-store'}});
+		const select={
+			id:true,
+			sessionHash:true,
+			deviceLabel:true,
+			createdAt:true,
+			lastActivityAt:true,
+			expiresAt:true,
+		} as const;
+		let sessions:SessionListRow[];
+		let deviceAssociationAvailable=true;
+		try{
+			sessions=await db.securitySession.findMany({
+				where:{userId:user.id,revokedAt:null,expiresAt:{gt:new Date()}},
+				orderBy:{lastActivityAt:'desc'},
+				select:{...select,deviceIdHash:true},
+			});
+		}catch(error){
+			if(!isMissingDeviceAssociationColumn(error))throw error;
+			deviceAssociationAvailable=false;
+			sessions=await db.securitySession.findMany({
+				where:{userId:user.id,revokedAt:null,expiresAt:{gt:new Date()}},
+				orderBy:{lastActivityAt:'desc'},
+				select,
+			});
+		}
+		return NextResponse.json({
+			sessions:sessions.map(({sessionHash,deviceIdHash,...session})=>({
+				...session,
+				deviceAssociated:deviceAssociationAvailable&&!!deviceIdHash,
+				current:sessionHash===currentHash,
+			})),
+			deviceAssociationAvailable,
+		},{headers:{'Cache-Control':'private, no-store'}});
 	}catch(error){
 		if(error instanceof Error&&error.message==='UNAUTHORIZED')return NextResponse.json({error:'Unauthorized'},{status:401});
 		if(error instanceof Error&&error.message==='FORBIDDEN')return NextResponse.json({error:'Forbidden'},{status:403});

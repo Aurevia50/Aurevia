@@ -1,8 +1,22 @@
-import {ClientStoryStatus} from '@prisma/client';
+import {ClientStoryStatus,Prisma} from '@prisma/client';
 import {db} from '@/lib/db';
 import {isVerifiedClientWithdrawal,publicWithdrawalAmount} from '@/lib/client-stories-policy';
 import {resolveClientStoryImage} from '@/lib/client-story-media';
 import {createPrivateSignedUrl} from '@/lib/private-storage';
+
+async function getStoryEngagements(storyIds:string[]){
+	try{
+		return await db.clientStoryEngagement.groupBy({
+			by:['storyId'],
+			where:{storyId:{in:storyIds}},
+			_count:{_all:true},
+		});
+	}catch(error){
+		if(!(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2021'))throw error;
+		console.warn('[client-stories] Per-story view counts are unavailable because the engagement table is missing.',{errorCode:error.code});
+		return [];
+	}
+}
 
 /** Public list for home + /client-stories — visible to users and guests. */
 export async function getPublishedClientStories(){
@@ -12,11 +26,7 @@ export async function getPublishedClientStories(){
 		orderBy:{updatedAt:'desc'},
 		take:100,
 	});
-	const engagements=stories.length?await db.clientStoryEngagement.groupBy({
-		by:['storyId'],
-		where:{storyId:{in:stories.map(story=>story.id)}},
-		_count:{_all:true},
-	}):[];
+	const engagements=stories.length?await getStoryEngagements(stories.map(story=>story.id)):[];
 	const viewCountByStory=new Map(engagements.map(item=>[item.storyId,item._count._all]));
 	return Promise.all(stories.map(async story=>{
 		const withdrawal=story.withdrawal;

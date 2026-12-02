@@ -283,7 +283,7 @@ export default function Nav(){
   </section>
  </>;
  return <header className={`site-nav ${status==='authenticated'?'site-nav-authenticated':''} ${status==='authenticated'&&data?.user?.role==='ADMIN'?'site-nav-admin':''}`}><div className="nav-inner">
-   <Link href="/" className="brand" onClick={close}><Image className="brand-logo-image" src="/aurevia-logo.png" alt="" width={38} height={38}/><span className="brand-copy"><strong>Aurevia</strong><small>EXCHANGE</small></span></Link>
+   <Link href="/" className="brand" onClick={close} aria-label="Aurevia home"><Image className="brand-logo-image" src="/aurevia-logo.png" alt="" width={38} height={38}/><span className="brand-copy"><strong>Aurevia</strong><small>EXCHANGE</small></span></Link>
    {status==='unauthenticated'&&<nav className="public-primary-nav" aria-label="Website navigation">
     <Link href="/#platform" aria-current={homeRoute&&currentHash==='#platform'?'location':undefined}>Platform</Link>
     <Link href="/markets" aria-current={pathname==='/markets'?'page':undefined}>Markets</Link>

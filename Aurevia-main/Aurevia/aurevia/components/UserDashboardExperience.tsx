@@ -1,7 +1,6 @@
 'use client';
 
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import {Cell,Pie, PieChart,ResponsiveContainer,Tooltip} from 'recharts';
@@ -391,7 +390,6 @@ export default function UserDashboardExperience(){
 }
 
 function DashboardSidebar({name,tier}:{name:string;tier:string}){
-	const router=useRouter();
 	const initial=name.trim().slice(0,1).toUpperCase()||'A';
 	const items=[
 		{href:'/dashboard',label:'Overview',icon:Home},
@@ -402,7 +400,7 @@ function DashboardSidebar({name,tier}:{name:string;tier:string}){
 		{href:'/settings',label:'Settings',icon:ShieldCheck},
 	];
 	return <aside className="dashboard-sidebar" aria-label="Dashboard navigation">
-		<Link href="/" className="dashboard-sidebar-brand" title="Aurevia home" aria-label="Aurevia home" onClick={event=>{event.preventDefault();router.push('/')}}><Image src="/aurevia-logo.png" alt="Aurevia" width={36} height={36}/></Link>
+		<Link href="/" className="dashboard-sidebar-brand" title="Aurevia home" aria-label="Aurevia home"><Image src="/aurevia-logo.png" alt="Aurevia" width={36} height={36}/></Link>
 		<span className="dashboard-sidebar-label">WORKSPACE</span>
 		<nav>{items.map(({href,label,icon:Icon})=><Link key={href} href={href} aria-current={href==='/dashboard'?'page':undefined} className={href==='/dashboard'?'is-active':''}><Icon size={17}/><span>{label}</span>{href==='/dashboard'&&<i aria-hidden="true"/>}</Link>)}</nav>
 		<div className="dashboard-sidebar-profile"><span>{initial}</span><div><b>{name||'Account'}</b><AccountTierBadge tier={tier}/></div></div>

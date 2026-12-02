@@ -134,6 +134,14 @@ test('homepage keeps Stories in navigation and off the landing content',async({p
 
 test.describe('mocked testimonial API response',()=>{
 test.use({serviceWorkers:'block'});
+test('client stories page highlights aggregate testimonial views',async({page})=>{
+	await page.goto('/client-stories');
+	const aggregate=page.locator('.client-story-verified-views--featured');
+	await expect(aggregate).toBeVisible();
+	await expect(aggregate).toContainText('60K+');
+	await expect(aggregate).toContainText('verified views across all client testimonials');
+});
+
 test('homepage testimonial profile stays visible when its portrait is unavailable',async({page})=>{
 	await page.route('**/api/client-stories',route=>route.fulfill({
 		status:200,
@@ -490,6 +498,80 @@ test('terms and privacy policies remain readable to signed-out visitors',async({
 	await page.goto('/privacy');
 	await expect(page.getByRole('heading',{name:'Privacy overview'})).toBeVisible();
 	await expect(page.locator('.policy-consent-dialog')).toBeHidden();
+});
+
+test('market ticker loops provider quotes and Aurevia logos navigate home on desktop and mobile',async({browser})=>{
+	for(const viewport of [{width:1440,height:900,reducedMotion:'no-preference' as const},{width:390,height:844,reducedMotion:'reduce' as const}]){
+		const context=await browser.newContext({viewport:{width:viewport.width,height:viewport.height},reducedMotion:viewport.reducedMotion});
+		try{
+			const page=await context.newPage();
+			await page.addInitScript(()=>sessionStorage.setItem('aurevia-startup-complete','1'));
+			await page.route('**/api/live-markets?*',route=>{
+				if(new URL(route.request().url()).pathname!=='/api/live-markets')return route.continue();
+				const updatedAt=new Date().toISOString();
+				return route.fulfill({
+					status:200,
+					contentType:'application/json',
+					body:JSON.stringify({
+						marketDataStatus:'LIVE',
+						quotes:[
+							{asset:{id:'BTC',ticker:'BTC-USD',name:'Bitcoin USD',type:'CRYPTO',currency:'USD'},price:68420,changePercent:1.25,changeKnown:true,updatedAt,isStale:false,source:'Binance'},
+							{asset:{id:'AAPL',ticker:'AAPL',name:'Apple Inc.',type:'STOCK',currency:'USD'},price:214.37,changePercent:-0.42,changeKnown:true,updatedAt,isStale:false,source:'Yahoo Finance'},
+						],
+					}),
+				});
+			});
+			await page.goto('/');
+			await waitForStartup(page);
+			const ticker=page.getByRole('complementary',{name:'Market updates'});
+			await expect(ticker).toHaveAttribute('data-market-status','ready');
+			const firstSet=ticker.locator('.global-market-ticker-set').first();
+			await expect(firstSet.locator('.global-market-update').first()).toContainText('BTC');
+			await expect(firstSet.locator('.global-market-update').nth(1)).toContainText('-0.42%');
+			await expect(ticker.locator('.global-market-ticker-set')).toHaveCount(2);
+			await expect(ticker.locator('.global-market-ticker-set').nth(1)).toHaveAttribute('aria-hidden','true');
+			await expect.poll(()=>firstSet.evaluate(element=>{
+				const viewport=element.closest('.global-market-ticker-window');
+				return !!viewport&&element.scrollWidth>=viewport.clientWidth;
+			})).toBe(true);
+
+			if(viewport.reducedMotion==='reduce'){
+				await expect(ticker.locator('.global-market-ticker-track')).toHaveCSS('animation-name','none');
+				await expect(ticker.locator('.global-market-ticker-window')).toHaveCSS('overflow-x','auto');
+			}else{
+				const track=ticker.locator('.global-market-ticker-track');
+				await expect(track).toHaveCSS('animation-name','global-market-scroll');
+				const start=await track.evaluate(element=>Number(element.getAnimations()[0]?.currentTime||0));
+				await page.waitForTimeout(500);
+				const end=await track.evaluate(element=>Number(element.getAnimations()[0]?.currentTime||0));
+				expect(end).toBeGreaterThan(start);
+				await ticker.hover();
+				await expect.poll(()=>track.evaluate(element=>getComputedStyle(element).animationPlayState)).toBe('paused');
+			}
+
+			await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+			await expect(ticker).toHaveAttribute('data-market-status','connection-error');
+			await expect(firstSet.locator('.global-market-ticker-group').first().locator('.global-market-update.is-stale')).toHaveCount(2);
+
+			await page.goto('/login');
+			const headerLogo=page.locator('.site-nav .brand');
+			await expect(headerLogo).toHaveAttribute('aria-label','Aurevia home');
+			const authLogo=page.locator('.auth-brand');
+			await expect(authLogo).toHaveAttribute('aria-label','Aurevia home');
+			await expect(authLogo).toHaveAttribute('href','/');
+			await authLogo.click({noWaitAfter:true});
+			await expect(page).toHaveURL('/');
+			await page.goto('/login');
+			await expect(page.locator('.auth-brand')).toHaveAttribute('aria-label','Aurevia home');
+			await headerLogo.click();
+			await expect(page).toHaveURL('/');
+			const homeLogo=page.locator('.home-brand-lockup');
+			await expect(homeLogo).toHaveAttribute('href','/');
+			await expect(homeLogo).toHaveAttribute('aria-label','Aurevia home');
+		}finally{
+			await context.close();
+		}
+	}
 });
 
 test.describe('mocked homepage market APIs',()=>{
