@@ -5,6 +5,7 @@ test('sign-in experience remains responsive and exposes the existing account con
 	await page.goto('/login');
 	const card=page.locator('.auth-signin-card');
 	await expect(card.getByRole('heading',{name:'Welcome back'})).toBeVisible();
+	await expect(page.getByRole('dialog',{name:'Install Aurevia App'})).toHaveCount(0);
 	await expect(card.getByLabel('Email address')).toBeVisible();
 	await expect(card.getByLabel('Password',{exact:true})).toBeVisible();
 	await expect(card.getByRole('checkbox',{name:'Remember my email on this device'})).toBeVisible();
