@@ -1,5 +1,6 @@
 import 'server-only';
 import {getServerConfiguration} from './config/env';
+import {supabaseApiKeyHeaders} from './supabase-api-key-headers';
 
 export const kycEvidenceBucket = 'kyc-evidence';
 
@@ -35,9 +36,7 @@ export function createKycSupabaseClient(): KycSupabaseClient {
     url: config.url,
     bucket: config.bucket,
     request(path, init = {}) {
-      const headers = new Headers(init.headers);
-      headers.set('Authorization', `Bearer ${serviceRoleKey}`);
-      headers.set('apikey', serviceRoleKey);
+      const headers = supabaseApiKeyHeaders(serviceRoleKey, init.headers);
       return fetch(`${config.url}/storage/v1/${path}`, {...init, headers});
     },
   };

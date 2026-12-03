@@ -290,6 +290,8 @@ export function getServerConfiguration(source: EnvironmentSource = process.env):
   );
   const kycEncryptionKey=env('KYC_ENCRYPTION_KEY',source);
   const kycEncryptionKeyBytes=Buffer.from(kycEncryptionKey,'base64');
+  const supabaseServiceKey=env('SUPABASE_SECRET_KEY',source)||env('SUPABASE_SERVICE_ROLE_KEY',source);
+  const kycSupabaseServiceKey=env('KYC_SUPABASE_SECRET_KEY',source)||env('KYC_SUPABASE_SERVICE_ROLE_KEY',source);
   const kycMaxDocumentSizeMb=numberEnv('KYC_MAX_DOCUMENT_SIZE_MB',15,source);
   const kycMaxDocumentSizeRaw=source.KYC_MAX_DOCUMENT_SIZE_MB?.trim()||'';
   const kycEnabledValue=source.AUREVIA_KYC_ENABLED?.trim().toLowerCase();
@@ -326,16 +328,16 @@ export function getServerConfiguration(source: EnvironmentSource = process.env):
     supabase: {
       url: supabaseUrl,
       anonymousKey: supabasePublicApiKey(source),
-      serviceRoleKey: env('SUPABASE_SERVICE_ROLE_KEY', source),
+      serviceRoleKey: supabaseServiceKey,
     },
     kycStorage: {
       url: kycSupabaseUrl,
-      serviceRoleKey: env('KYC_SUPABASE_SERVICE_ROLE_KEY', source),
+      serviceRoleKey: kycSupabaseServiceKey,
       bucket: 'kyc-evidence',
-      configured: Boolean(kycSupabaseUrl && env('KYC_SUPABASE_SERVICE_ROLE_KEY', source)),
+      configured: Boolean(kycSupabaseUrl && kycSupabaseServiceKey),
       missingConfiguration: [
         ...(!kycSupabaseUrl ? ['KYC_SUPABASE_URL'] : []),
-        ...(!env('KYC_SUPABASE_SERVICE_ROLE_KEY', source) ? ['KYC_SUPABASE_SERVICE_ROLE_KEY'] : []),
+        ...(!kycSupabaseServiceKey ? ['KYC_SUPABASE_SECRET_KEY or KYC_SUPABASE_SERVICE_ROLE_KEY'] : []),
       ],
     },
     email: {

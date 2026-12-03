@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {getServerConfiguration} from './config/env';
+import {supabaseApiKeyHeaders} from './supabase-api-key-headers';
 
 export type PrivateStorageArea='kyc'|'avatar'|'receipt'|'support'|'clientStory'|'story'|'tax';
 
@@ -35,7 +36,7 @@ const privateBucketCache=new Map<string,{expiresAt:number;promise:Promise<void>}
 
 function configuration():StorageConfiguration{
 	const config=getServerConfiguration().supabase;
-	if(!config.url||!config.serviceRoleKey)throw new PrivateStorageError('Private file storage is not configured. Contact the administrator to set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Render.',503);
+	if(!config.url||!config.serviceRoleKey)throw new PrivateStorageError('Private file storage is not configured. Contact the administrator to set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY) in Render.',503);
 	try{
 		const parsed=new URL(config.url);
 		const isLocalHttp=parsed.protocol==='http:'&&['localhost','127.0.0.1','::1'].includes(parsed.hostname);
@@ -45,12 +46,10 @@ function configuration():StorageConfiguration{
 }
 
 function storageFetch(config:StorageConfiguration,path:string,init:RequestInit={},contentType?:string){
-	const headers=new Headers(init.headers);
+	const headers=config.serviceKey?supabaseApiKeyHeaders(config.serviceKey,init.headers):new Headers(init.headers);
 	if(contentType)headers.set('Content-Type',contentType);
 	if(config.request)return config.request(path,{...init,headers});
 	if(!config.serviceKey)throw new PrivateStorageError('Private file storage is not configured.',503);
-	headers.set('Authorization',`Bearer ${config.serviceKey}`);
-	headers.set('apikey',config.serviceKey);
 	return fetch(`${config.baseUrl}/storage/v1/${path}`,{...init,headers});
 }
 
@@ -100,7 +99,7 @@ async function storageTarget(area:PrivateStorageArea,key:string){
 			return {config:{baseUrl:client.url,request:client.request},bucket:client.bucket};
 		}catch(error){
 			if(error instanceof Error&&error.message==='KYC_STORAGE_CONFIGURATION_MISSING'){
-				throw new PrivateStorageError('KYC evidence storage is not configured. Set KYC_SUPABASE_URL and KYC_SUPABASE_SERVICE_ROLE_KEY.',503);
+				throw new PrivateStorageError('KYC evidence storage is not configured. Set KYC_SUPABASE_URL and KYC_SUPABASE_SERVICE_ROLE_KEY (or KYC_SUPABASE_SECRET_KEY).',503);
 			}
 			throw new PrivateStorageError('KYC evidence storage URL is invalid.',503);
 		}
@@ -133,8 +132,27 @@ async function verifyPrivateBucket(config:StorageConfiguration,bucket:string){
 			catch{throw new PrivateStorageError('Private file storage is unavailable.',503)}
 		}
 		if(!response.ok)throw new PrivateStorageError(response.status===404?'Private storage bucket is missing.':response.status===401||response.status===403?'Server credentials cannot access the private storage bucket.':`Private storage bucket is unavailable (HTTP ${response.status}).`,503);
-		const result=await response.json() as {id?:string;public?:boolean};
+		let result=await response.json() as {id?:string;public?:boolean;file_size_limit?:number|null};
 		if(result.id!==bucket||result.public!==false)throw new PrivateStorageError('Configured file storage bucket must exist and be private.',503);
+		if(bucket==='kyc-evidence'&&typeof result.file_size_limit==='number'&&result.file_size_limit<areaConfig.maxBytes){
+			let updateResponse:Response;
+			try{
+				updateResponse=await storageFetch(config,`bucket/${encodeURIComponent(bucket)}`,{
+					method:'PATCH',
+					cache:'no-store',
+					signal:AbortSignal.timeout(5_000),
+					body:JSON.stringify({file_size_limit:areaConfig.maxBytes}),
+				},'application/json');
+			}catch{throw new PrivateStorageError('KYC evidence storage limit could not be upgraded.',503)}
+			if(!updateResponse.ok)throw new PrivateStorageError(`KYC evidence storage limit could not be upgraded (HTTP ${updateResponse.status}).`,503);
+			try{response=await storageFetch(config,`bucket/${encodeURIComponent(bucket)}`,{cache:'no-store',signal:AbortSignal.timeout(5_000)})}
+			catch{throw new PrivateStorageError('KYC evidence storage is unavailable after updating its size limit.',503)}
+			if(!response.ok)throw new PrivateStorageError(`KYC evidence storage is unavailable after updating its size limit (HTTP ${response.status}).`,503);
+			result=await response.json() as {id?:string;public?:boolean;file_size_limit?:number|null};
+			if(result.id!==bucket||result.public!==false||typeof result.file_size_limit!=='number'||result.file_size_limit<areaConfig.maxBytes){
+				throw new PrivateStorageError('KYC evidence storage limit could not be verified.',503);
+			}
+		}
 	})().catch(error=>{privateBucketCache.delete(cacheKey);throw error});
 	privateBucketCache.set(cacheKey,{expiresAt:Date.now()+60_000,promise});
 	return promise;

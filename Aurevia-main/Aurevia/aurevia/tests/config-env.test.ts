@@ -150,8 +150,21 @@ describe('canonical environment configuration',()=>{
     expect(configurationSummary(getServerConfiguration({})).kycStorage).toEqual({
       configured:false,
       bucket:'kyc-evidence',
-      missingConfiguration:['KYC_SUPABASE_URL','KYC_SUPABASE_SERVICE_ROLE_KEY'],
+      missingConfiguration:['KYC_SUPABASE_URL','KYC_SUPABASE_SECRET_KEY or KYC_SUPABASE_SERVICE_ROLE_KEY'],
     });
+  });
+
+  it('prefers new Supabase secret-key environment names while retaining legacy names',()=>{
+    const config=getServerConfiguration({
+      SUPABASE_SECRET_KEY:'sb_secret_main-key',
+      SUPABASE_SERVICE_ROLE_KEY:'legacy-main-key',
+      KYC_SUPABASE_URL:'https://kyc-project.example.test',
+      KYC_SUPABASE_SECRET_KEY:'sb_secret_kyc-key',
+      KYC_SUPABASE_SERVICE_ROLE_KEY:'legacy-kyc-key',
+    });
+
+    expect(config.supabase.serviceRoleKey).toBe('sb_secret_main-key');
+    expect(config.kycStorage.serviceRoleKey).toBe('sb_secret_kyc-key');
   });
 
   it('keeps Akedly credentials server-side and reports only whether the set is complete',()=>{

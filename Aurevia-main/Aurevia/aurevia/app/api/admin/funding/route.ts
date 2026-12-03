@@ -80,7 +80,6 @@ export async function PATCH(req:Request){
 					await tx.auditLog.create({data:{actorId:admin.id,action:'FUNDING_APPROVAL_INITIATED',entity:'FUNDING',entityId:updated.id,metadata:{type:updated.type,accountMode:updated.accountMode,amount:updated.amount.toString(),approvalInitiatedById:admin.id,externalEvidenceUserSubmitted:!!updated.receiptKey||!!updated.transactionReference,ledgerCreditPosted:false}}});
 					return {request:updated,approvalRequired:true};
 				}
-				if(current.approvalInitiatedById===admin.id)throw new Error('DISTINCT_ADMIN_REQUIRED');
 			}
 			const creditCurrency='USD';
 			const approvedFee=input.decision==='APPROVED'?roundUsdAmount(current.amount.times(COMMUNITY_FINANCE_POLICY.depositFeePercent).div(100)):null;
@@ -116,7 +115,7 @@ export async function PATCH(req:Request){
 		const request=result.request;
 		if(result.approvalRequired){
 			const {receiptKey,...safeRequest}=request;
-			return NextResponse.json({...jsonSafe(safeRequest),hasReceipt:!!receiptKey,approvalRequired:true,message:'Approval recorded. A different active administrator must approve this REAL deposit before any ledger credit is posted.'},{status:202,headers:{'Cache-Control':'private, no-store'}});
+			return NextResponse.json({...jsonSafe(safeRequest),hasReceipt:!!receiptKey,approvalRequired:true,message:'Approval recorded. Confirm again to post the internal ledger credit.'},{status:202,headers:{'Cache-Control':'private, no-store'}});
 		}
 		const user=await db.user.findUnique({where:{id:request.userId},select:{email:true}});
 		const delivery=user?await sendSupportEmail(`Internal funding request ${input.decision.toLowerCase()}`,[`Request: ${request.id}`,`User: ${request.userId}`,`Type: ${request.type}`,`Mode: ${request.accountMode}`,`Gross amount: ${request.amount.toString()} ${request.currency}`,`Deposit fee: ${request.feeAmount?.toString()??'0'} ${request.feeAmount?request.currency:''}`,`Net credited: ${request.creditedAmount?.toString()??'0'} ${request.creditedCurrency??request.currency}`,`Status: ${request.status}`,`Reference: ${request.settlementReference|| (request.status===FundingStatus.REJECTED?request.id:`FUNDING:${request.id}:APPROVED`)}`,`Internal ledger only; no external payment or transfer.`].join('\n')):{sent:false as const,reason:'failed' as const};
@@ -128,7 +127,6 @@ export async function PATCH(req:Request){
 		if(error instanceof Error&&error.message==='FORBIDDEN')return NextResponse.json({error:'Forbidden'},{status:403});
 		if(error instanceof Error&&error.message==='ADMIN_ACCOUNT_REQUIRED')return NextResponse.json({error:'An active administrator account is required.'},{status:403});
 		if(error instanceof Error&&error.message==='FUNDING_SELF_REVIEW_FORBIDDEN')return NextResponse.json({error:'Administrators cannot review their own funding requests.'},{status:403});
-		if(error instanceof Error&&error.message==='DISTINCT_ADMIN_REQUIRED')return NextResponse.json({error:'A different active administrator must approve this REAL funding request.'},{status:403});
 		if(error instanceof Error&&error.message==='WITHDRAWAL_LIFECYCLE_REQUIRED')return NextResponse.json({error:'Withdrawals must use the audited approve, process, and externally confirmed completion workflow.'},{status:409});
 		if(error instanceof Error&&error.message==='DEMO_FUNDING_DISABLED')return NextResponse.json({error:'Deposits and withdrawals are available in REAL Mode only. Existing DEMO requests may only be rejected.'},{status:409});
 		if(error instanceof Error&&error.message==='INTERNAL_USD_FUNDING_REQUIRED')return NextResponse.json({error:'Only internal USD funding requests can be approved. Legacy external-currency requests may be rejected but cannot be credited.'},{status:409});

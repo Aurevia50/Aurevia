@@ -2,7 +2,6 @@
 
 import Image from 'next/image';
 import {useEffect,useRef,useState} from 'react';
-import {usePathname} from 'next/navigation';
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -14,7 +13,6 @@ type InstallPlatform='ios'|'android'|'macos-safari'|'chromium'|null;
 const DISMISS_KEY='aurevia-pwa-install-dismissed';
 
 export default function PwaInstallPrompt(){
-  const pathname=usePathname();
   const [prompt,setPrompt]=useState<BeforeInstallPromptEvent | null>(null);
   const [visible,setVisible]=useState(false);
   const [manualInstall,setManualInstall]=useState(false);
@@ -22,12 +20,10 @@ export default function PwaInstallPrompt(){
   const [updateAvailable,setUpdateAvailable]=useState(false);
   const registration=useRef<ServiceWorkerRegistration|null>(null);
   const reloadAfterUpdate=useRef(false);
+  const promptRef=useRef<BeforeInstallPromptEvent|null>(null);
 
   useEffect(()=>{
     if(typeof window==='undefined')return;
-    const protectedPath=pathname==='/'?false:
-      pathname?.startsWith('/dashboard')||pathname?.startsWith('/markets')||pathname?.startsWith('/trade')||pathname?.startsWith('/portfolio')||pathname?.startsWith('/wallet')||pathname?.startsWith('/orders')||pathname?.startsWith('/settings')||pathname?.startsWith('/notifications')||pathname?.startsWith('/activity')||pathname?.startsWith('/kyc')||pathname?.startsWith('/admin')||pathname?.startsWith('/login')||pathname?.startsWith('/register')||pathname?.startsWith('/forgot-password')||pathname?.startsWith('/reset-password');
-    if(protectedPath){setVisible(false);setUpdateAvailable(false);return}
     let updateFoundListener:(()=>void)|undefined;
     let cancelled=false;
     const userAgent=window.navigator.userAgent;
@@ -55,16 +51,21 @@ export default function PwaInstallPrompt(){
       else if(isAndroid){setInstallPlatform('android');setVisible(true)}
       else if(isDesktopSafari){setInstallPlatform('macos-safari');setManualInstall(true);setVisible(true)}
       else if(isDesktopChromium){setInstallPlatform('chromium');setManualInstall(true);setVisible(true)}
+      if(promptRef.current){setPrompt(promptRef.current);setManualInstall(false);setVisible(true)}
     }
 
     const handleBeforeInstallPrompt=(event:Event)=>{
       if(isAppleMobile||isStandalone||dismissed)return;
       event.preventDefault();
-      setPrompt(event as BeforeInstallPromptEvent);
+      const installEvent=event as BeforeInstallPromptEvent;
+      promptRef.current=installEvent;
+      setPrompt(installEvent);
       setManualInstall(false);
       setVisible(true);
     };
     const handleAppInstalled=()=>{
+      promptRef.current=null;
+      setPrompt(null);
       setVisible(false);
       markDismissed();
     };
@@ -140,7 +141,7 @@ export default function PwaInstallPrompt(){
       }
       cancelled=true;
     };
-  },[pathname]);
+  },[]);
 
   if(!visible&&!updateAvailable)return null;
 
@@ -160,10 +161,13 @@ export default function PwaInstallPrompt(){
         try{window.localStorage.setItem(DISMISS_KEY,'1')}
         catch(error){console.warn('Unable to save the Aurevia install preference.',{errorName:error instanceof Error?error.name:'UnknownError'})}
       }
+      promptRef.current=null;
       setVisible(false);
       setPrompt(null);
     }catch(error){
       console.error('Aurevia installation prompt failed.',error);
+      promptRef.current=null;
+      setPrompt(null);
       setManualInstall(true);
     }
   };
@@ -171,6 +175,7 @@ export default function PwaInstallPrompt(){
   const dismiss=()=>{
     try{window.localStorage.setItem(DISMISS_KEY,'1')}
     catch(error){console.warn('Unable to save the Aurevia install preference.',{errorName:error instanceof Error?error.name:'UnknownError'})}
+    promptRef.current=null;
     setVisible(false);
     setPrompt(null);
   };

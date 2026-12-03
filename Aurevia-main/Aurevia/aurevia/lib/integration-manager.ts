@@ -5,6 +5,7 @@ import {getAdditionalMarketProviderKeys,getMarketQuoteWithFallback} from '@/lib/
 import {getMarketProviderReadiness} from '@/lib/market-data/provider-manager';
 import {isPushSubscriptionEncryptionAvailable} from '@/lib/push-notifications';
 import {isTotpEncryptionAvailable} from '@/lib/security';
+import {supabaseApiKeyHeaders} from '@/lib/supabase-api-key-headers';
 import nodemailer from 'nodemailer-secure';
 
 export type IntegrationStatus='CONNECTED'|'CONNECTING'|'DISCONNECTED'|'INVALID_CREDENTIALS'|'RATE_LIMITED'|'PROVIDER_ERROR'|'CONFIGURATION_REQUIRED'|'PENDING_ADMIN_APPROVAL'|'NOT_CONFIGURED'|'NOT_CHECKED'|'DISABLED';
@@ -78,7 +79,7 @@ async function checkSupabaseAuth(){
 	try{
 		const endpoint=new URL('/auth/v1/health',url);
 		if(endpoint.protocol!=='https:'&&endpoint.hostname!=='localhost')return item('supabase_auth','Supabase Auth','CONFIGURATION_REQUIRED','Supabase URL must use HTTPS.','Optional Supabase Auth integration');
-		const response=await fetch(endpoint,{headers:{apikey:key,authorization:`Bearer ${key}`},cache:'no-store',signal:AbortSignal.timeout(8_000)});
+		const response=await fetch(endpoint,{headers:supabaseApiKeyHeaders(key),cache:'no-store',signal:AbortSignal.timeout(8_000)});
 		if(response.ok)return item('supabase_auth','Supabase Auth','CONNECTED','Supabase Auth health endpoint responded successfully; the application login remains NextAuth-based.','Optional Supabase Auth integration');
 		return item('supabase_auth','Supabase Auth',response.status===401?'INVALID_CREDENTIALS':response.status===429?'RATE_LIMITED':response.status>=500?'PROVIDER_ERROR':response.status===403?'CONFIGURATION_REQUIRED':'DISCONNECTED',`Auth health endpoint returned HTTP ${response.status}.`,'Optional Supabase Auth integration');
 	}catch{return item('supabase_auth','Supabase Auth','DISCONNECTED','Supabase Auth health endpoint could not be reached.','Optional Supabase Auth integration');}
@@ -90,7 +91,7 @@ async function checkSupabaseStorage(){
 	try{
 		const endpoint=new URL('/storage/v1/bucket',config.url);
 		if(endpoint.protocol!=='https:'&&endpoint.hostname!=='localhost')return item('supabase_storage','Supabase Storage','CONFIGURATION_REQUIRED','Storage URL must use HTTPS.','Private KYC and receipt file storage');
-		const response=await fetch(endpoint,{headers:{apikey:config.serviceRoleKey,authorization:`Bearer ${config.serviceRoleKey}`},cache:'no-store',signal:AbortSignal.timeout(8_000)});
+		const response=await fetch(endpoint,{headers:supabaseApiKeyHeaders(config.serviceRoleKey),cache:'no-store',signal:AbortSignal.timeout(8_000)});
 		if(response.ok)return item('supabase_storage','Supabase Storage','CONNECTED','Authenticated read-only bucket-list request succeeded.','Private KYC and receipt file storage');
 		return item('supabase_storage','Supabase Storage',response.status===401?'INVALID_CREDENTIALS':response.status===429?'RATE_LIMITED':response.status>=500?'PROVIDER_ERROR':response.status===403?'CONFIGURATION_REQUIRED':'DISCONNECTED',`Storage health request returned HTTP ${response.status}.`,'Private KYC and receipt file storage');
 	}catch{return item('supabase_storage','Supabase Storage','DISCONNECTED','Storage endpoint could not be reached.','Private KYC and receipt file storage');}
@@ -204,7 +205,7 @@ async function checkAureviaKyc(){
 	try{
 		const endpoint=new URL(`/storage/v1/bucket/${encodeURIComponent(serverConfig.kycStorage.bucket)}`,serverConfig.kycStorage.url);
 		if(endpoint.protocol!=='https:')return item('aurevia_kyc','Aurevia Verify','CONFIGURATION_REQUIRED','KYC evidence storage must use HTTPS.',feature,false);
-		const response=await fetch(endpoint,{method:'GET',headers:{apikey:serverConfig.kycStorage.serviceRoleKey,authorization:`Bearer ${serverConfig.kycStorage.serviceRoleKey}`},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8_000)});
+		const response=await fetch(endpoint,{method:'GET',headers:supabaseApiKeyHeaders(serverConfig.kycStorage.serviceRoleKey),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8_000)});
 		if(response.status===404)return item('aurevia_kyc','Aurevia Verify','CONFIGURATION_REQUIRED','Create the kyc-evidence Storage bucket in the configured KYC Supabase project and keep it private.',feature,false);
 		if(!response.ok)return item('aurevia_kyc','Aurevia Verify',response.status===401?'INVALID_CREDENTIALS':response.status===429?'RATE_LIMITED':response.status>=500?'PROVIDER_ERROR':response.status===403?'CONFIGURATION_REQUIRED':'DISCONNECTED',`KYC evidence storage returned HTTP ${response.status}.`,feature,false);
 		const bucket=await response.json() as {id?:unknown;public?:unknown};

@@ -56,7 +56,7 @@ export default function AdminFundingRecordsPanel({title,description,type,initial
 		}catch(exception){setError(exception instanceof Error?exception.message:'Unable to delete this funding request.')}
 	}
 
-	return <div className="account-page">
+	return <div className="account-page admin-funding-records">
 		<header className="account-heading"><div><span className="account-kicker">WORKSPACE · FUNDING RECORDS</span><h1>{title}</h1><p>{description}</p></div><div className="flex items-center gap-2"><button type="button" className="btn min-h-10 bg-white/5" aria-expanded={visible} onClick={()=>setVisible(value=>!value)}>{visible?'Hide records':'View records'}</button>{visible&&<button className="icon-action" type="button" aria-label="Refresh records" onClick={()=>setRefresh(value=>value+1)}><RefreshCw size={15}/></button>}</div></header>
 		{visible&&<>
 		<div className="mb-4 grid gap-3 sm:grid-cols-[minmax(14rem,1fr)_minmax(12rem,0.5fr)_auto]">

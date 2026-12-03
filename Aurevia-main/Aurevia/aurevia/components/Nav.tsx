@@ -239,8 +239,8 @@ export default function Nav(){
   <div className="nav-inner">
    <Link href="/" className="brand dashboard-home-logo" onClick={close} title="Aurevia home" aria-label="Aurevia home"><Image className="brand-logo-image" src="/aurevia-logo.png" alt="Aurevia" width={36} height={36}/></Link>
    <div className="user-mode-control" role="group" aria-label={translate('accountMode')}>
-    <button type="button" aria-pressed={data.user.accountMode==='DEMO'} disabled={modeBusy||loggingOut||data.user.accountMode==='DEMO'} onClick={()=>void changeMode('DEMO')}>Demo</button>
-    <button type="button" aria-pressed={data.user.accountMode==='REAL'} disabled={modeBusy||loggingOut||data.user.accountMode==='REAL'} onClick={()=>void changeMode('REAL')}>Real</button>
+    <button type="button" className="user-mode-demo" aria-pressed={data.user.accountMode==='DEMO'} disabled={modeBusy||loggingOut||data.user.accountMode==='DEMO'} onClick={()=>void changeMode('DEMO')}>Demo</button>
+    <button type="button" className="user-mode-real" aria-pressed={data.user.accountMode==='REAL'} disabled={modeBusy||loggingOut||data.user.accountMode==='REAL'} onClick={()=>void changeMode('REAL')}>Real</button>
    </div>
   <div className="user-topbar-actions">
    <div className="user-market-search-shell">

@@ -50,18 +50,16 @@ async function initiateApproval(){
 	return response;
 }
 
-async function approveWithDifferentAdmin(){
+async function approveWithSingleAdmin(){
 	await initiateApproval();
-	mocks.requireAdmin.mockResolvedValue({id:'admin-2'});
 	return POST(request('APPROVE'));
 }
 
-async function completeWithDifferentAdmin(reference='bank-ref-123'){
+async function completeWithSingleAdmin(reference='bank-ref-123'){
 	mocks.requireAdmin.mockResolvedValue({id:'admin-1'});
 	const initiated=await POST(request('COMPLETE',{processingReference:reference,confirmExternalProcessing:true}));
 	expect(initiated.status).toBe(202);
 	expect(await initiated.json()).toMatchObject({approvalRequired:true,status:FundingStatus.PROCESSING});
-	mocks.requireAdmin.mockResolvedValue({id:'admin-2'});
 	return POST(request('COMPLETE',{processingReference:reference,confirmExternalProcessing:true}));
 }
 
@@ -119,13 +117,8 @@ beforeEach(()=>{
 });
 
 describe('administrator withdrawal lifecycle',()=>{
-	it('requires distinct administrators to approve and confirm a payout',async()=>{
+	it('allows one administrator to approve and confirm a payout through staged confirmations',async()=>{
 		await initiateApproval();
-		const selfApproval=await POST(request('APPROVE'));
-		expect(selfApproval.status).toBe(403);
-		expect(mocks.postWithdrawalDebitWithFee).not.toHaveBeenCalled();
-
-		mocks.requireAdmin.mockResolvedValue({id:'admin-2'});
 		const approved=await POST(request('APPROVE'));
 		expect(approved.status).toBe(200);
 		expect(current.status).toBe(FundingStatus.APPROVED);
@@ -151,13 +144,12 @@ describe('administrator withdrawal lifecycle',()=>{
 		}));
 	});
 
-	it('queues one SMS only for the committed second-admin approval',async()=>{
+	it('queues one SMS only for the committed approval confirmation',async()=>{
 		const initiatedKey=newKey();
 		const initiated=await POST(request('APPROVE',{},initiatedKey));
 		expect(initiated.status).toBe(202);
 		expect(mocks.enqueueWithdrawalApprovalSms).not.toHaveBeenCalled();
 
-		mocks.requireAdmin.mockResolvedValue({id:'admin-2'});
 		const approvalKey=newKey();
 		const approved=await POST(request('APPROVE',{},approvalKey));
 		expect(approved.status).toBe(200);
@@ -181,12 +173,12 @@ describe('administrator withdrawal lifecycle',()=>{
 	});
 
 	it('requires confirmed payout reference and does not debit twice at completion',async()=>{
-		await approveWithDifferentAdmin();
+		await approveWithSingleAdmin();
 		current.status=FundingStatus.PROCESSING;
 		const invalid=await POST(request('COMPLETE',{processingReference:'bank-ref-123'}));
 		expect(invalid.status).toBe(400);
 		expect(mocks.postDoubleEntry).not.toHaveBeenCalled();
-		const completed=await completeWithDifferentAdmin();
+		const completed=await completeWithSingleAdmin();
 		const body=await completed.json();
 		expect(completed.status).toBe(200);
 		expect(body.status).toBe(FundingStatus.COMPLETED);
@@ -198,7 +190,6 @@ describe('administrator withdrawal lifecycle',()=>{
 	it('does not debit a withdrawal when a concurrent approval status update wins',async()=>{
 		await initiateApproval();
 		tx.fundingRequest.updateMany.mockResolvedValueOnce({count:0});
-		mocks.requireAdmin.mockResolvedValue({id:'admin-2'});
 		const response=await POST(request('APPROVE'));
 		expect(response.status).toBe(409);
 		expect(current.status).toBe(FundingStatus.PENDING_REVIEW);
@@ -208,7 +199,7 @@ describe('administrator withdrawal lifecycle',()=>{
 	it('does not approve a withdrawal that would consume paper-trading collateral',async()=>{
 		mocks.getRealWithdrawableBalance.mockResolvedValue(new Prisma.Decimal('10.00'));
 
-		const response=await approveWithDifferentAdmin();
+		const response=await approveWithSingleAdmin();
 
 		expect(response.status).toBe(409);
 		expect(mocks.postWithdrawalDebitWithFee).not.toHaveBeenCalled();
@@ -218,7 +209,6 @@ describe('administrator withdrawal lifecycle',()=>{
 		await initiateApproval();
 		mocks.getRealWithdrawableBalance.mockResolvedValue(new Prisma.Decimal('30299.99'));
 
-		mocks.requireAdmin.mockResolvedValue({id:'admin-2'});
 		const blocked=await POST(request('APPROVE'));
 		expect(blocked.status).toBe(409);
 		expect(mocks.postWithdrawalDebitWithFee).not.toHaveBeenCalled();
@@ -283,7 +273,7 @@ describe('administrator withdrawal lifecycle',()=>{
 
 	it('uses a serializable transaction and prevents approval when other reservations consume the balance',async()=>{
 		mocks.getRealWithdrawableBalance.mockResolvedValue(new Prisma.Decimal('10.00'));
-		const response=await approveWithDifferentAdmin();
+		const response=await approveWithSingleAdmin();
 		expect(response.status).toBe(409);
 		expect(mocks.postDoubleEntry).not.toHaveBeenCalled();
 		expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function),expect.objectContaining({isolationLevel:Prisma.TransactionIsolationLevel.Serializable}));

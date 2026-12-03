@@ -1,4 +1,4 @@
-import {afterEach,describe,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {createPrivateObjectKey,createPrivateSignedUrl,deletePrivateObject,hasMatchingFileExtension,isPrivateObjectKeyOwnedBy,PrivateStorageError,uploadPrivateObject} from '../lib/private-storage';
 
 vi.mock('server-only',()=>({}));
@@ -7,6 +7,10 @@ const owner='user_123';
 const key='user_123/123e4567-e89b-42d3-a456-426614174000.pdf';
 
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals()});
+beforeEach(()=>{
+	vi.stubEnv('SUPABASE_SECRET_KEY','');
+	vi.stubEnv('KYC_SUPABASE_SECRET_KEY','');
+});
 
 describe('private Storage ownership and upload validation',()=>{
 	it('generates user-namespaced opaque keys with a normalized extension',()=>{
@@ -36,6 +40,20 @@ describe('private Storage ownership and upload validation',()=>{
 		await uploadPrivateObject('story',owner,videoKey,Buffer.from('0000ftyp'),'video/mp4');
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 		expect(String(fetchMock.mock.calls[1][0])).toContain('/storage/v1/object/stories/user_123/');
+	});
+
+	it('sends a new Supabase secret key only in the apikey header',async()=>{
+		vi.stubEnv('SUPABASE_URL','https://secret-key-storage.example.test');
+		vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_storage-key');
+		const fetchMock=vi.fn(async(_input:RequestInfo|URL,_init?:RequestInit)=>new Response(JSON.stringify({id:'profile-avatars',public:false}),{status:200}));
+		vi.stubGlobal('fetch',fetchMock);
+		const avatarKey=createPrivateObjectKey('avatar',owner,'image/webp');
+
+		await uploadPrivateObject('avatar',owner,avatarKey,Buffer.from('webp'),'image/webp');
+
+		const headers=new Headers(fetchMock.mock.calls[0][1]?.headers);
+		expect(headers.get('apikey')).toBe('sb_secret_storage-key');
+		expect(headers.has('authorization')).toBe(false);
 	});
 
 	it('creates a missing avatar bucket as private before uploading',async()=>{
@@ -85,7 +103,7 @@ describe('private Storage ownership and upload validation',()=>{
 		vi.stubEnv('SUPABASE_URL','https://aurevia-main.example.test');
 		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','main-service-key');
 		vi.stubEnv('KYC_SUPABASE_URL','https://kyc-upload.example.test');
-		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY','kyc-service-key');
+		vi.stubEnv('KYC_SUPABASE_SECRET_KEY','sb_secret_kyc-key');
 		const fetchMock=vi.fn(async(input:RequestInfo|URL,_init?:RequestInit)=>{
 			const url=String(input);
 			if(url.endsWith('/storage/v1/bucket/kyc-evidence'))return new Response(JSON.stringify({id:'kyc-evidence',public:false}),{status:200});
@@ -100,9 +118,67 @@ describe('private Storage ownership and upload validation',()=>{
 		expect(String(fetchMock.mock.calls[0][0])).toBe('https://kyc-upload.example.test/storage/v1/bucket/kyc-evidence');
 		expect(String(fetchMock.mock.calls[1][0])).toContain('https://kyc-upload.example.test/storage/v1/object/kyc-evidence/kyc-evidence/user_123/');
 		const requestHeaders=new Headers(fetchMock.mock.calls[0][1]?.headers);
-		expect(requestHeaders.get('authorization')).toBe('Bearer kyc-service-key');
-		expect(requestHeaders.get('apikey')).toBe('kyc-service-key');
+		expect(requestHeaders.get('authorization')).toBeNull();
+		expect(requestHeaders.get('apikey')).toBe('sb_secret_kyc-key');
 		expect(JSON.stringify(fetchMock.mock.calls)).not.toContain('main-service-key');
+	});
+
+	it('creates a missing KYC evidence bucket as private with the configured file-size limit',async()=>{
+		vi.stubEnv('KYC_SUPABASE_URL','https://kyc-create.example.test');
+		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY','kyc-service-key');
+		let bucketExists=false;
+		const fetchMock=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+			const url=String(input);
+			if(url.endsWith('/storage/v1/bucket/kyc-evidence')){
+				return bucketExists
+					?new Response(JSON.stringify({id:'kyc-evidence',public:false,file_size_limit:15*1024*1024}),{status:200})
+					:new Response(JSON.stringify({message:'Bucket not found'}),{status:404});
+			}
+			if(url.endsWith('/storage/v1/bucket')&&init?.method==='POST'){
+				expect(JSON.parse(String(init.body))).toEqual({
+					id:'kyc-evidence',
+					name:'kyc-evidence',
+					public:false,
+					file_size_limit:15*1024*1024,
+				});
+				bucketExists=true;
+				return new Response('{}',{status:200});
+			}
+			return new Response('{}',{status:200});
+		});
+		vi.stubGlobal('fetch',fetchMock);
+		const kycKey=createPrivateObjectKey('kyc',owner,'application/pdf');
+
+		await uploadPrivateObject('kyc',owner,kycKey,Buffer.from('%PDF-'),'application/pdf');
+
+		expect(fetchMock).toHaveBeenCalledTimes(4);
+		expect(String(fetchMock.mock.calls[3][0])).toContain('/storage/v1/object/kyc-evidence/');
+	});
+
+	it('upgrades an undersized private KYC evidence bucket before uploading',async()=>{
+		vi.stubEnv('KYC_SUPABASE_URL','https://kyc-upgrade.example.test');
+		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY','kyc-service-key');
+		let fileSizeLimit=10*1024*1024;
+		const fetchMock=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+			const url=String(input);
+			if(url.endsWith('/storage/v1/bucket/kyc-evidence')&&init?.method!=='PATCH'){
+				return new Response(JSON.stringify({id:'kyc-evidence',public:false,file_size_limit:fileSizeLimit}),{status:200});
+			}
+			if(url.endsWith('/storage/v1/bucket/kyc-evidence')&&init?.method==='PATCH'){
+				expect(JSON.parse(String(init.body))).toEqual({file_size_limit:15*1024*1024});
+				fileSizeLimit=15*1024*1024;
+				return new Response('{}',{status:200});
+			}
+			return new Response('{}',{status:200});
+		});
+		vi.stubGlobal('fetch',fetchMock);
+		const kycKey=createPrivateObjectKey('kyc',owner,'application/pdf');
+
+		await uploadPrivateObject('kyc',owner,kycKey,Buffer.from('%PDF-'),'application/pdf');
+
+		expect(fetchMock.mock.calls[1][1]?.method).toBe('PATCH');
+		expect(fetchMock).toHaveBeenCalledTimes(4);
+		expect(String(fetchMock.mock.calls[3][0])).toContain('/storage/v1/object/kyc-evidence/');
 	});
 
 	it('retrieves new evidence with a short-lived URL from the dedicated project',async()=>{
@@ -192,12 +268,13 @@ describe('private Storage ownership and upload validation',()=>{
 
 	it('fails closed without server credentials instead of using a public URL',async()=>{
 		vi.stubEnv('SUPABASE_URL','');
+		vi.stubEnv('SUPABASE_SECRET_KEY','');
 		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','');
 		vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL','https://public.example.invalid');
 		await expect(uploadPrivateObject('kyc',owner,key,Buffer.from('%PDF-'), 'application/pdf'))
 			.rejects.toMatchObject({
 				status:503,
-				message:expect.stringContaining('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Render'),
+				message:expect.stringContaining('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY) in Render'),
 			} satisfies Partial<PrivateStorageError>);
 	});
 
@@ -205,6 +282,7 @@ describe('private Storage ownership and upload validation',()=>{
 		vi.stubEnv('SUPABASE_URL','https://aurevia-main.example.test');
 		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','main-service-key');
 		vi.stubEnv('KYC_SUPABASE_URL','');
+		vi.stubEnv('KYC_SUPABASE_SECRET_KEY','');
 		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY','');
 		const fetchMock=vi.fn();
 		vi.stubGlobal('fetch',fetchMock);

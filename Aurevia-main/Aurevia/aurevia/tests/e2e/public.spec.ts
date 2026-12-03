@@ -342,6 +342,12 @@ test('a stalled replay intro automatically reveals the homepage',async({page})=>
 
 test.describe('service worker offline support',()=>{
 test.use({serviceWorkers:'allow'});
+test('registers the service worker when the first visit is the sign-in page',async({page})=>{
+	await page.goto('/login');
+	await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('/'))?.active))).toBe(true);
+	await expect(page.getByRole('dialog',{name:'Install Aurevia App'})).toBeVisible();
+});
+
 test('PWA metadata is valid and an offline navigation displays a clear fallback',async({page})=>{
 	const fatalErrors:string[]=[];
 	page.on('pageerror',error=>fatalErrors.push(error.message));
