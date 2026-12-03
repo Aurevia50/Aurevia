@@ -2,7 +2,7 @@ import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {createHash} from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import {matchesConfiguredAdminIdentity,matchesConfiguredAdminPassword,resolveCredentialLookup} from '../lib/credential-lookup';
-import {AUTH_SESSION_DEFAULT_MAX_AGE_SECONDS,AUTH_SESSION_MAX_AGE_SECONDS,AUTH_SESSION_REMEMBERED_MAX_AGE_SECONDS,getAuthSessionMaxAge,isAuthSessionExpired} from '../lib/auth-session';
+import {AUTH_SESSION_DEFAULT_MAX_AGE_SECONDS,AUTH_SESSION_MAX_AGE_SECONDS,AUTH_SESSION_REMEMBERED_MAX_AGE_SECONDS,getAuthSessionCookieName,getAuthSessionMaxAge,isAuthSessionExpired} from '../lib/auth-session';
 
 const authMocks=vi.hoisted(()=>({
 	userFindFirst:vi.fn(),
@@ -80,10 +80,16 @@ async function authorize(credentials:Record<string,string>){
 describe('auth session expiration',()=>{
   const now=Date.UTC(2026,0,1);
 
-  it('keeps the normal session limit at 8 hours and supports an opted-in 30-day limit',()=>{
+  it('uses the cookie prefix shared by the authentication API and middleware',()=>{
+    expect(getAuthSessionCookieName(true)).toBe('__Secure-next-auth.session-token');
+    expect(getAuthSessionCookieName(false)).toBe('next-auth.session-token');
+  });
+
+  it('uses a persistent 30-day session limit regardless of the legacy remember-device option',()=>{
     expect(getAuthSessionMaxAge(false)).toBe(AUTH_SESSION_DEFAULT_MAX_AGE_SECONDS);
     expect(getAuthSessionMaxAge(true)).toBe(AUTH_SESSION_REMEMBERED_MAX_AGE_SECONDS);
-    expect(AUTH_SESSION_MAX_AGE_SECONDS).toBe(AUTH_SESSION_REMEMBERED_MAX_AGE_SECONDS);
+    expect(AUTH_SESSION_DEFAULT_MAX_AGE_SECONDS).toBe(AUTH_SESSION_REMEMBERED_MAX_AGE_SECONDS);
+    expect(AUTH_SESSION_MAX_AGE_SECONDS).toBe(AUTH_SESSION_DEFAULT_MAX_AGE_SECONDS);
     expect(authOptions.session?.maxAge).toBe(AUTH_SESSION_REMEMBERED_MAX_AGE_SECONDS);
     expect(authOptions.jwt?.maxAge).toBe(AUTH_SESSION_REMEMBERED_MAX_AGE_SECONDS);
   });
@@ -502,6 +508,34 @@ describe('database-backed session validation',()=>{
 			expect.objectContaining({id:'user-1',sessionId:'opaque-token'}),
 			expect.objectContaining({id:'user-1',sessionId:'opaque-token'}),
 		]);
+	});
+
+	it('slides the persistent database-session expiry during activity renewal',async()=>{
+		const lastActivityAt=new Date(Date.now()-6*60_000);
+		authMocks.queryRaw.mockResolvedValue([{
+			id:'user-1',
+			name:'User',
+			email:'user@example.invalid',
+			role:'USER',
+			status:'ACTIVE',
+			accountMode:'DEMO',
+			activeSessionId:null,
+			activeSessionUpdatedAt:null,
+			securitySessionId:'security-session-1',
+			securitySessionLastActivityAt:lastActivityAt,
+		}]);
+		authMocks.securitySessionUpdateMany.mockResolvedValue({count:1});
+		const beforeRenewal=Date.now();
+
+		await jwtCallback()({token:{
+			id:'user-1',name:'User',email:'user@example.invalid',role:'USER',accountMode:'DEMO',
+			sessionId:'opaque-token',authValidatedAt:beforeRenewal-6*60_000,
+		}} as never);
+
+		const renewal=authMocks.securitySessionUpdateMany.mock.calls[0][0];
+		expect(renewal.where).toMatchObject({id:'security-session-1',revokedAt:null});
+		expect(renewal.data.lastActivityAt).toBeInstanceOf(Date);
+		expect(renewal.data.expiresAt.getTime()).toBeGreaterThanOrEqual(beforeRenewal+AUTH_SESSION_MAX_AGE_SECONDS*1000);
 	});
 
 	it('fails closed and identifies database timings when session queries fail',async()=>{

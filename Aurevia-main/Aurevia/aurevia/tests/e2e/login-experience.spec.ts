@@ -9,7 +9,8 @@ test('sign-in experience remains responsive and exposes the existing account con
 	await expect(card.getByLabel('Email address')).toBeVisible();
 	await expect(card.getByLabel('Password',{exact:true})).toBeVisible();
 	await expect(card.getByRole('checkbox',{name:'Remember my email on this device'})).toBeVisible();
-	await expect(card.getByRole('checkbox',{name:'Keep me signed in on this device for up to 30 days'})).not.toBeChecked();
+	await expect(card).toContainText('restored across browser restarts');
+	await expect(page.getByRole('link',{name:'Aurevia home'}).first()).toHaveAttribute('href','/');
 	await expect(card.getByRole('link',{name:'Forgot password?'})).toHaveAttribute('href','/forgot-password');
 	await expect(card.getByRole('link',{name:'Create an account'})).toHaveAttribute('href','/register');
 
@@ -28,6 +29,8 @@ test('sign-in experience remains responsive and exposes the existing account con
 			expect(submitBounds.x+submitBounds.width,`sign-in button is clipped at ${width}px`).toBeLessThanOrEqual(cardBounds.x+cardBounds.width);
 		}
 	}
+	await page.getByRole('link',{name:'Aurevia home'}).first().click();
+	await expect(page).toHaveURL('/');
 });
 
 test('successful sign-in submits once and navigates to the dashboard once',async({page})=>{

@@ -527,7 +527,19 @@ test('market ticker loops provider quotes and Aurevia logos navigate home on des
 					}),
 				});
 			});
-			await page.goto('/');
+			await page.goto('/login');
+			await waitForStartup(page);
+			const authLogo=page.locator('.auth-brand');
+			await expect(authLogo).toHaveAttribute('aria-label','Aurevia home');
+			await expect(authLogo).toHaveAttribute('href','/');
+			await authLogo.click();
+			await expect(page).toHaveURL('/');
+			const homeLogo=page.locator('.home-brand-lockup');
+			await expect(homeLogo).toHaveAttribute('href','/');
+			await expect(homeLogo).toHaveAttribute('aria-label','Aurevia home');
+
+			await loginAs(page,process.env.AUREVIA_E2E_USER_EMAIL!,process.env.AUREVIA_E2E_USER_PASSWORD!);
+			await page.goto('/dashboard');
 			await waitForStartup(page);
 			const ticker=page.getByRole('complementary',{name:'Market updates'});
 			await expect(ticker).toHaveAttribute('data-market-status','ready');
@@ -559,19 +571,10 @@ test('market ticker loops provider quotes and Aurevia logos navigate home on des
 			await expect(ticker).toHaveAttribute('data-market-status','connection-error');
 			await expect(firstSet.locator('.global-market-ticker-group').first().locator('.global-market-update.is-stale')).toHaveCount(2);
 
-			await page.goto('/login');
-			const headerLogo=page.locator('.site-nav .brand');
+			const headerLogo=page.locator('.site-nav-user-shell .brand');
 			await expect(headerLogo).toHaveAttribute('aria-label','Aurevia home');
-			const authLogo=page.locator('.auth-brand');
-			await expect(authLogo).toHaveAttribute('aria-label','Aurevia home');
-			await expect(authLogo).toHaveAttribute('href','/');
-			await authLogo.click({noWaitAfter:true});
-			await expect(page).toHaveURL('/');
-			await page.goto('/login');
-			await expect(page.locator('.auth-brand')).toHaveAttribute('aria-label','Aurevia home');
 			await headerLogo.click();
 			await expect(page).toHaveURL('/');
-			const homeLogo=page.locator('.home-brand-lockup');
 			await expect(homeLogo).toHaveAttribute('href','/');
 			await expect(homeLogo).toHaveAttribute('aria-label','Aurevia home');
 		}finally{
@@ -714,6 +717,7 @@ test('authenticated dashboard logo returns to Home without a URL parsing error',
 	await waitForStartup(page);
 	await page.locator('.dashboard-sidebar-brand').click();
 	await expect(page).toHaveURL(/\/$/);
+	await waitForStartup(page);
 	await expect(page.locator('.home-root')).toBeVisible();
 	expect(pageErrors.filter(message=>message.includes('string did not match the expected pattern'))).toEqual([]);
 });

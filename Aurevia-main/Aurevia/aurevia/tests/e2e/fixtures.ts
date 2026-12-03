@@ -68,8 +68,9 @@ export async function loginAs(page:Page,email:string,password:string,options:{ac
 	try{
 		await page.goto(administrator?'/admin/login':'/login');
 		await waitForStartup(page);
-		await page.locator('input[name="username"]').fill(email);
-		const passwordInput=page.getByLabel(administrator?'Admin password':'Password',{exact:true});
+		const loginCard=page.locator(administrator?'.admin-login-card':'.auth-signin-card');
+		await loginCard.locator('input[name="username"]:visible').first().fill(email);
+		const passwordInput=loginCard.locator('input[type="password"]:visible').first();
 		await passwordInput.fill(password);
 		if(options.secondFactorCode!==undefined){
 			await page.locator('input[name="secondFactorCode"]').fill(options.secondFactorCode);

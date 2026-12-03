@@ -1,9 +1,13 @@
-export const AUTH_SESSION_DEFAULT_MAX_AGE_SECONDS=8*60*60;
-export const AUTH_SESSION_REMEMBERED_MAX_AGE_SECONDS=30*24*60*60;
-export const AUTH_SESSION_MAX_AGE_SECONDS=AUTH_SESSION_REMEMBERED_MAX_AGE_SECONDS;
+export const AUTH_SESSION_DEFAULT_MAX_AGE_SECONDS=30*24*60*60;
+export const AUTH_SESSION_REMEMBERED_MAX_AGE_SECONDS=AUTH_SESSION_DEFAULT_MAX_AGE_SECONDS;
+export const AUTH_SESSION_MAX_AGE_SECONDS=AUTH_SESSION_DEFAULT_MAX_AGE_SECONDS;
 
-export function getAuthSessionMaxAge(rememberDevice:boolean){
-	return rememberDevice?AUTH_SESSION_REMEMBERED_MAX_AGE_SECONDS:AUTH_SESSION_DEFAULT_MAX_AGE_SECONDS;
+export function getAuthSessionCookieName(useSecureCookies:boolean){
+	return `${useSecureCookies?'__Secure-':''}next-auth.session-token`;
+}
+
+export function getAuthSessionMaxAge(_rememberDevice:boolean){
+	return AUTH_SESSION_MAX_AGE_SECONDS;
 }
 
 export function isAuthSessionExpired(updatedAt:Date|null,now=Date.now(),maxAgeSeconds=AUTH_SESSION_DEFAULT_MAX_AGE_SECONDS){

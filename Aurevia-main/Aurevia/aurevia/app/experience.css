@@ -2450,15 +2450,55 @@ section.floating-support-panel{
 .ticker-scroll.is-live .ticker-track{
   display:flex;
   width:max-content;
-  animation:tickerMarquee 32s linear infinite;
+  animation:tickerMarquee var(--home-ticker-duration,32s) linear infinite;
 }
 .ticker-scroll.is-live .ticker-items{
   display:flex;
   flex-shrink:0;
-  gap:0;
+  gap:30px;
 }
-.ticker-scroll.is-live:hover .ticker-track{
-  animation-play-state:paused;
+.ticker-scroll.is-live:not(.is-vertical){
+  position:relative;
+  height:42px;
+  mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
+}
+.ticker-scroll.is-live:not(.is-vertical) .ticker-set{
+  display:flex;
+  height:100%;
+  flex:none;
+  align-items:center;
+}
+.ticker-scroll.is-live:not(.is-vertical) .ticker-items{
+  height:100%;
+  align-items:center;
+}
+.ticker-scroll.is-live:not(.is-vertical) .ticker-item{
+  flex:none;
+  white-space:nowrap;
+}
+.ticker-scroll.is-live .ticker-item.is-stale{opacity:.68}
+.ticker-scroll.is-live .ticker-item small{color:#d4af54;font-size:8px;font-weight:800;letter-spacing:.06em}
+.ticker-scroll.is-live:not(.is-vertical) .ticker-market-state{
+  position:absolute;
+  top:50%;
+  right:4px;
+  z-index:2;
+  padding:4px 7px;
+  transform:translateY(-50%);
+  border:1px solid rgba(197,164,107,.2);
+  border-radius:4px;
+  background:#0a1711;
+  color:#aab5aa;
+  font-size:8px;
+  white-space:nowrap;
+}
+.ticker-scroll.is-live .ticker-market-state.is-partial,
+.ticker-scroll.is-live .ticker-market-state.is-stale{color:#d4af54}
+.ticker-scroll.is-live .ticker-market-state.is-connection-error,
+.ticker-scroll.is-live .ticker-market-state.is-unavailable{color:#d79a91}
+.ticker-scroll.is-live:focus-visible{outline:2px solid #d4af54;outline-offset:-2px}
+@media(hover:hover) and (pointer:fine){
+  .ticker-scroll.is-live:hover .ticker-track{animation-play-state:paused}
 }
 .ticker-scroll.is-live.is-vertical{
   height:42px;
@@ -2504,6 +2544,8 @@ section.floating-support-panel{
 @media(prefers-reduced-motion:reduce){
   .source-dot.is-live{animation:none}
   .ticker-scroll.is-live .ticker-track{animation:none}
+  .ticker-scroll.is-live:not(.is-vertical){overflow-x:auto;scrollbar-width:thin;touch-action:pan-x;mask-image:none}
+  .ticker-scroll.is-live:not(.is-vertical) .ticker-set[aria-hidden="true"]{display:none}
 }
 
 /* Account activity ledger */

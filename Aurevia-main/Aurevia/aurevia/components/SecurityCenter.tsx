@@ -228,7 +228,11 @@ export default function SecurityCenter({email,twoFactorEnabled:initialTwoFactorE
 			if(!response.ok)throw new Error(result.error||'Unable to update active sessions.');
 			setSessionAction(null);setSessionPassword('');
 			setMessage('Active sessions updated.');
-			if(result.currentRevoked){await removeCurrentBrowserPushSubscription();await signOut({callbackUrl:'/login'})}
+			if(result.currentRevoked){
+				try{await removeCurrentBrowserPushSubscription()}
+				catch(exception){console.warn('Unable to remove the browser push subscription after session revocation.',{errorName:exception instanceof Error?exception.name:'UnknownError'})}
+				await signOut({callbackUrl:'/login'});
+			}
 			else await loadSessions();
 		}catch(exception){setError(exception instanceof Error?exception.message:'Unable to update active sessions.');}
 		finally{setBusy(false);}

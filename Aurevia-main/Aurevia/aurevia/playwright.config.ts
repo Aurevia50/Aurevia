@@ -59,7 +59,14 @@ const requestedBrowsers=process.env.AUREVIA_E2E_BROWSER_PROJECT?.split(',')||
 	(process.env.AUREVIA_E2E_ALL_BROWSERS==='1'?Object.keys(browserDevices):['chromium']);
 const unknownBrowsers=requestedBrowsers.filter(name=>!(name in browserDevices));
 if(unknownBrowsers.length)throw new Error(`Unknown Playwright browser project: ${unknownBrowsers.join(', ')}.`);
-const projects=requestedBrowsers.map(name=>({name,use:{...browserDevices[name as keyof typeof browserDevices]}}));
+const chromiumExecutable=process.env.AUREVIA_E2E_CHROMIUM_EXECUTABLE;
+const projects=requestedBrowsers.map(name=>({
+	name,
+	use:{
+		...browserDevices[name as keyof typeof browserDevices],
+		...(name==='chromium'&&chromiumExecutable?{launchOptions:{executablePath:chromiumExecutable}}:{}),
+	},
+}));
 
 export default defineConfig({
 	testDir:'./tests/e2e',

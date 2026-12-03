@@ -157,6 +157,7 @@ const passwordCredentialSelect={
   lastTotpCounter:true,
 } satisfies Prisma.UserSelect;
 export const authOptions:NextAuthOptions={
+  useSecureCookies:process.env.NODE_ENV==='production',
   session:{strategy:'jwt',maxAge:AUTH_SESSION_MAX_AGE_SECONDS},
   jwt:{maxAge:AUTH_SESSION_MAX_AGE_SECONDS},
   pages:{signIn:'/login'},
@@ -392,7 +393,28 @@ export const authOptions:NextAuthOptions={
         }
         if(!current||current.status!=='ACTIVE'||!activeSession){token.id='';token.name=null;token.email=null;token.role=undefined;token.accountMode=undefined;token.sessionId=undefined;token.authValidatedAt=undefined;}
         else{
-          if(!usesLegacySession&&Date.now()-activeSession.lastActivityAt.getTime()>5*60_000)await withAuthDatabaseTimeout(()=>db.securitySession.updateMany({where:{id:activeSession.id,revokedAt:null},data:{lastActivityAt:new Date()}}),'session_activity_refresh',startedAt,metrics);
+          if(Date.now()-activeSession.lastActivityAt.getTime()>5*60_000){
+            const renewedAt=new Date();
+            const renewal=usesLegacySession
+              ?await withAuthDatabaseTimeout(()=>db.user.updateMany({
+                where:{id:String(token.id),activeSessionId:token.sessionId},
+                data:{activeSessionUpdatedAt:renewedAt},
+              }),'legacy_session_activity_refresh',startedAt,metrics)
+              :await withAuthDatabaseTimeout(()=>db.securitySession.updateMany({
+                where:{id:activeSession!.id,revokedAt:null,expiresAt:{gt:renewedAt}},
+                data:{lastActivityAt:renewedAt,expiresAt:new Date(renewedAt.getTime()+sessionMaxAgeSeconds*1000)},
+              }),'session_activity_refresh',startedAt,metrics);
+            if(renewal.count!==1){
+              token.id='';
+              token.name=null;
+              token.email=null;
+              token.role=undefined;
+              token.accountMode=undefined;
+              token.sessionId=undefined;
+              token.authValidatedAt=undefined;
+              return token;
+            }
+          }
           token.name=current.name;token.email=current.email;token.role=current.role;token.accountMode=current.accountMode;token.authValidatedAt=Date.now();
         }
       }catch(error){

@@ -128,7 +128,8 @@ export default function Settings(){
 			const response=await fetch('/api/account/delete',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:deletePassword,confirmation:deleteConfirmation})});
 			const result=await response.json();
 			if(!response.ok)throw new Error(result?.error||'Account deletion could not be completed.');
-			await removeCurrentBrowserPushSubscription();
+			try{await removeCurrentBrowserPushSubscription()}
+			catch(exception){console.warn('Unable to remove the browser push subscription after account deletion.',{errorName:exception instanceof Error?exception.name:'UnknownError'})}
 			await signOut({callbackUrl:'/login'});
 		}catch(exception){setError(exception instanceof Error?exception.message:'Account deletion could not be completed.');setDeleting(false)}
 	}

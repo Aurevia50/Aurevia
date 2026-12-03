@@ -74,7 +74,7 @@ async function getInitialSession(isPublicLandingPage:boolean):Promise<Session|nu
       durationMs:Math.round(performance.now()-startedAt),
       errorName:error instanceof Error?error.name:'UnknownError',
     });
-    throw error;
+    return undefined;
   }
 }
 

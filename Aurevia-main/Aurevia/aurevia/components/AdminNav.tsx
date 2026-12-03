@@ -163,8 +163,10 @@ export default function AdminNav(){
 	async function logout(){
 		if(loggingOut)return;
 		setLoggingOut(true);
-		try{await removeCurrentBrowserPushSubscription();await signOut({callbackUrl:'/admin/login'})}
-		catch{setLoggingOut(false)}
+		try{await removeCurrentBrowserPushSubscription()}
+		catch(error){console.warn('Unable to remove the browser push subscription during admin logout.',{errorName:error instanceof Error?error.name:'UnknownError'})}
+		try{await signOut({callbackUrl:'/admin/login'})}
+		catch(error){setLoggingOut(false);console.error('Administrator sign-out failed.',{errorName:error instanceof Error?error.name:'UnknownError'})}
 	}
 
 	return <div className="admin-shell-chrome">

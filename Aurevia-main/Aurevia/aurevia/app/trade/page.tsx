@@ -761,7 +761,10 @@ export default function Trade() {
               <button type="button" aria-pressed={side === "SELL"}
                 onClick={() => {
                   setSide("SELL");
-                  if(estimatedPrice&&availableSellQuantity>0)setOrderAmount((estimatedPrice*availableSellQuantity).toFixed(8));
+                  if(estimatedPrice&&availableSellQuantity>0){
+                    const roundedFullSaleAmount=Math.ceil((estimatedPrice*availableSellQuantity+0.01)*100)/100;
+                    setOrderAmount(roundedFullSaleAmount.toFixed(2));
+                  }
                 }}
                 className={`btn ${side === "SELL" ? "bg-loss text-white" : "bg-white/5"}`}
               >

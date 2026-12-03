@@ -2,13 +2,12 @@
 
 import {useEffect,useRef} from 'react';
 import {useSession} from 'next-auth/react';
-import {usePathname,useRouter} from 'next/navigation';
+import {usePathname} from 'next/navigation';
 import {getOrCreateDeviceId,isRestorableWorkspacePath,readWorkspaceState,workspaceStorageKey,writeWorkspaceState} from '@/lib/workspace-persistence';
 
 export default function WorkspaceContinuity(){
 	const {data:session,status}=useSession();
 	const pathname=usePathname();
-	const router=useRouter();
 	const registeredDevice=useRef('');
 	const userId=status==='authenticated'&&session?.user?.role==='USER'?session.user.id:'';
 
@@ -65,17 +64,6 @@ export default function WorkspaceContinuity(){
 			window.removeEventListener('online',retryRegistration);
 		};
 	},[userId]);
-
-	useEffect(()=>{
-		if(pathname!=='/'||!userId)return;
-		try{
-			const deviceId=getOrCreateDeviceId();
-			const state=readWorkspaceState(localStorage,workspaceStorageKey(deviceId,userId));
-			if(state?.lastPath&&state.lastPath!=='/')router.replace(state.lastPath);
-		}catch(error){
-			console.warn('Unable to restore this device workspace.',{errorName:error instanceof Error?error.name:'UnknownError'});
-		}
-	},[pathname,router,userId]);
 
 	return null;
 }

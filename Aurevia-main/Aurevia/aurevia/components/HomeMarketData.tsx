@@ -2,7 +2,7 @@
 
 import {createContext,useContext,useEffect,useState,type ReactNode} from 'react';
 import {useSession} from 'next-auth/react';
-import {getMarketAsset,type MarketQuote} from '@/lib/live-market';
+import {getMarketAsset,MARKET_UI_REFRESH_INTERVAL_MS,type MarketQuote} from '@/lib/live-market';
 
 export type HomeMarketItem={id:string;symbol:string;name:string;price:number;change?:number;quote:MarketQuote};
 export type HomeMarketDataStatus='LIVE'|'PARTIAL'|'INTERNAL'|'UNAVAILABLE';
@@ -14,7 +14,6 @@ type HomeMarketDataValue={
 };
 
 const marketSymbols=['DJI','SPX','NASDAQ','BTC','AAPL','MSFT','NVDA','AMZN','GOOGL','TSLA','EURGBP'].join(',');
-const refreshIntervalMs=3_000;
 const liveQuoteTimeoutMs=5_000;
 const HomeMarketDataContext=createContext<HomeMarketDataValue|null>(null);
 
@@ -78,7 +77,7 @@ export function HomeMarketDataProvider({children}:{children:ReactNode}){
 		let active=true;
 		let refreshing=false;
 		async function refresh(){
-			if(refreshing)return;
+			if(refreshing||document.visibilityState==='hidden')return;
 			refreshing=true;
 			try{
 				try{
@@ -125,17 +124,22 @@ export function HomeMarketDataProvider({children}:{children:ReactNode}){
 					updatedAt:Number.isFinite(latestUpdate)?latestUpdate:Date.now(),
 				});
 			}catch{
-				if(active)setData(current=>current.status==='ready'?current:{...current,status:'error'});
+				if(active)setData(current=>({...current,status:'error'}));
 			}finally{
 				refreshing=false;
 			}
 		}
 
 		void refresh();
-		const timer=window.setInterval(()=>void refresh(),refreshIntervalMs);
+		const timer=window.setInterval(()=>void refresh(),MARKET_UI_REFRESH_INTERVAL_MS);
+		const onReconnect=()=>void refresh();
+		document.addEventListener('visibilitychange',onReconnect);
+		window.addEventListener('online',onReconnect);
 		return()=>{
 			active=false;
 			window.clearInterval(timer);
+			document.removeEventListener('visibilitychange',onReconnect);
+			window.removeEventListener('online',onReconnect);
 		};
 	},[accountMode,sessionStatus]);
 

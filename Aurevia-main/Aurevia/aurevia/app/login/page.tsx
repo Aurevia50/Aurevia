@@ -20,7 +20,6 @@ export default function Login(){
 	const [identifier,setIdentifier]=useState('');
 	const [password,setPassword]=useState('');
 	const [rememberEmail,setRememberEmail]=useState(false);
-	const [rememberDevice,setRememberDevice]=useState(false);
 	const [passwordVisible,setPasswordVisible]=useState(false);
 	const [error,setError]=useState('');
 	const [storageNotice,setStorageNotice]=useState('');
@@ -83,7 +82,7 @@ export default function Login(){
 	async function submit(event:FormEvent<HTMLFormElement>){
 		event.preventDefault();if(submissionInProgress.current)return;submissionInProgress.current=true;setBusy(true);setError('');setLoginSuccess(false);
 		try{
-			const result=await signIn('credentials',{username:identifier,email:identifier,password,rememberDevice:String(rememberDevice),redirect:false});
+			const result=await signIn('credentials',{username:identifier,email:identifier,password,redirect:false});
 			if(result?.ok){
 				try{
 					if(rememberEmail)await setEncryptedLocalValue(rememberedEmailKey,identifier.trim());
@@ -138,13 +137,12 @@ export default function Login(){
 						});
 					}
 				}}/><span>Remember my email on this device</span></label><Link className="auth-link" href="/forgot-password">{translate('forgotPassword')}</Link></div>
-				<label className="auth-remember-option"><input type="checkbox" checked={rememberDevice} onChange={event=>setRememberDevice(event.target.checked)}/><span>Keep me signed in on this device for up to 30 days</span></label>
 				{storageNotice&&<p className="text-sm text-amber-300" role="status">{storageNotice}</p>}
 				{error&&<StatusNotice tone={error==='Sign-in details are incorrect.'?'declined':'neutral'} title={error==='Sign-in details are incorrect.'?'Sign-in details not accepted':'Sign-in could not be completed'} description={error} role="alert"/>}
 				<button type="submit" disabled={busy} className="auth-submit flex w-full items-center justify-center gap-2" aria-busy={busy}>{busy?<><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/>{loginSuccess?'Opening account…':translate('loading')}</> : translate('signIn')}</button>
 			</form>
 			<p className="auth-footer">{translate('newToAurevia')} <Link className="auth-link" href="/register">{translate('createAccount')}</Link></p>
-			<div className="auth-assurance"><ShieldCheck size={17} className="gold" aria-hidden="true"/><span><b>{translate('protectedSession')}</b><small>Sessions expire after 8 hours by default, or up to 30 days when you choose to stay signed in. Your password is never displayed in the app.</small></span></div>
+			<div className="auth-assurance"><ShieldCheck size={17} className="gold" aria-hidden="true"/><span><b>{translate('protectedSession')}</b><small>Your secure sign-in is restored across browser restarts and renewed while you use Aurevia. Sign out to revoke this device’s session. Your password is never displayed in the app.</small></span></div>
 		</section>
 	</div></main></>;
 }

@@ -1,9 +1,11 @@
 import {NextResponse} from 'next/server';
 import {withAuth,type NextRequestWithAuth} from 'next-auth/middleware';
 import {isAllowedMutationOrigin,isSafeMutationRequestSize} from '@/lib/request-security';
+import {getAuthSessionCookieName} from '@/lib/auth-session';
 
 const protectedRoutes=['/dashboard','/markets','/trade','/portfolio','/orders','/investments','/wallet','/bank','/cards','/kyc','/settings','/notifications','/activity','/tier','/broadcasts','/community','/tax-services'];
 const isProtectedRoute=(pathname:string)=>protectedRoutes.some(route=>pathname===route||pathname.startsWith(`${route}/`));
+const secureSessionCookie=process.env.NODE_ENV==='production';
 
 export default withAuth(function middleware(request:NextRequestWithAuth){
 	const role=request.nextauth.token?.role;
@@ -33,6 +35,6 @@ export default withAuth(function middleware(request:NextRequestWithAuth){
 		return NextResponse.redirect(loginUrl);
 	}
 	return NextResponse.next({request:{headers:requestHeaders}});
-},{callbacks:{authorized:()=>true}});
+},{callbacks:{authorized:()=>true},cookies:{sessionToken:{name:getAuthSessionCookieName(secureSessionCookie)}}});
 
 export const config={matcher:['/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)','/api/:path*']};

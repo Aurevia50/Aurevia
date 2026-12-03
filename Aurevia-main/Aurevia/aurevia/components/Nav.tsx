@@ -126,7 +126,9 @@ export default function Nav(){
  }
  async function logout(){
   close();setLoggingOut(true);
-  try{await removeCurrentBrowserPushSubscription();await signOut({callbackUrl:'/login'})}
+  try{await removeCurrentBrowserPushSubscription()}
+  catch(error){console.warn('Unable to remove the browser push subscription during logout.',{errorName:error instanceof Error?error.name:'UnknownError'})}
+  try{await signOut({callbackUrl:'/login'})}
   catch{setLoggingOut(false);setModeError('Unable to sign out. Please try again.')}
  }
  useEffect(()=>{setOpen(false)},[pathname]);
@@ -262,7 +264,7 @@ export default function Nav(){
    {!homeRoute&&<span className="user-topbar-identity"><ProfileAvatar className="user-topbar-avatar" size={32} alt="Your profile picture"/><span><b>{data.user.name||data.user.email}</b><AccountTierBadge tier={tierLabel}/></span></span>}
    {modeError&&<span className="user-mode-error" role="alert">{modeError}</span>}
   </div>
-  <GlobalMarketTicker/>
+  {!homeRoute&&<GlobalMarketTicker/>}
   </header>
   {!homeRoute&&<nav aria-label="Primary account navigation" className="user-bottom-navigation">
    <Link href="/dashboard" aria-label="Dashboard" aria-current={pathname==='/dashboard'?'page':undefined} className={pathname==='/dashboard'?'is-active':''}><House size={20} strokeWidth={1.8}/><span>Dashboard</span></Link>
@@ -379,7 +381,7 @@ export default function Nav(){
    </nav>
     {open&&<button type="button" className="nav-dropdown-backdrop" aria-label="Close navigation menu" tabIndex={-1} onClick={close}/>}
    <div className="nav-actions"><NotificationBell/><LanguageSelector/><button className="menu-button" type="button" aria-label={open?translate('closeMenu'):translate('openMenu')} aria-expanded={open} aria-controls="primary-navigation" onClick={()=>setOpen(!open)}>{open?<X aria-hidden="true"/>:<Menu aria-hidden="true"/>}</button></div>
- </div><GlobalMarketTicker/></header>
+ </div>{!homeRoute&&<GlobalMarketTicker/>}</header>;
 }
 
 function ActivityIcon(){return <LineChart size={15} aria-hidden="true"/>}

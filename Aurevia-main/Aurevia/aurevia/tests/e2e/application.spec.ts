@@ -1,4 +1,7 @@
 import {createHash,randomInt,randomUUID} from 'node:crypto';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import type {Browser,Page} from '@playwright/test';
 import bcrypt from 'bcryptjs';
 import {FundingStatus,FundingType,ManagedNoticeStatus,ManagedNoticeType,NoticeVisibility,Prisma} from '@prisma/client';
@@ -16,6 +19,7 @@ import {REGISTRATION_LEGAL_DOCUMENTS} from '../../lib/registration-legal';
 import {getCurrentLegalDocuments} from '../../lib/legal-acceptance';
 import {adminRoutes,authenticatedRoutes,concreteRoutePath,themes} from './theme-route-inventory';
 import {createManualReviewAssessment,kycConsentVersion,kycRegistryVersion} from '../../lib/kyc-verification';
+import {AUTH_SESSION_MAX_AGE_SECONDS} from '../../lib/auth-session';
 
 const viewports=[
 	{width:320,height:800},
@@ -1176,6 +1180,7 @@ test('authenticated home market uses REAL provider candles and keeps account nav
 	});
 
 	await page.goto('/');
+	await expect(page).toHaveURL('/');
 	await expect(page.getByRole('group',{name:'Account mode'})).toBeVisible();
 	await expect(page.locator('.site-nav-user-shell .notification-bell-button')).toBeVisible();
 	await expect(page.locator('.user-market-search')).toHaveCount(0);
@@ -1228,7 +1233,7 @@ test('REAL home market excludes stale quotes and permits a history retry when pr
 
 	await page.goto('/');
 	const historyError=page.locator('.market-chart-empty[role="alert"]');
-	await expect(page.locator('.live-pill')).toHaveText('UNAVAILABLE');
+	await expect(page.locator('.live-pill').filter({hasText:'UNAVAILABLE'}).first()).toBeVisible();
 	await expect(page.locator('.market-stage-price')).not.toContainText('99,999');
 	await expect(historyError).toContainText('Historical market data is temporarily unavailable.');
 	const failedRequestsBeforeRetry=historyRequests;
@@ -2296,7 +2301,8 @@ test('REAL trade chart displays provider candles and falls back to a verified qu
 	await page.getByRole('button',{name:/BTC\/USD/}).click();
 	await expect(page.locator('.live-chart-data-status')).toContainText('QUOTE ONLY · Twelve Data');
 	await expect(page.locator('.live-chart-canvas')).toHaveAttribute('aria-hidden','false');
-	await expect(page.locator('.live-chart-readout')).toContainText('Latest provider quote 42,000.00');
+	await expect(page.locator('.live-chart-market-summary')).toContainText('42,000.00');
+	await expect(page.locator('.live-chart-readout')).toContainText('Latest quote is shown above. OHLC history is unavailable.');
 	await expect(page.locator('.live-chart-message')).toContainText('Historical candles unavailable. Showing the latest verified provider quote only.');
 
 	historyAvailable=true;
@@ -2305,6 +2311,12 @@ test('REAL trade chart displays provider candles and falls back to a verified qu
 	await expect(page.locator('.live-chart-readout')).toContainText('O 41,900.00');
 	await expect(page.locator('.live-chart-readout')).toContainText('H 42,100.00');
 	await expect(page.locator('.live-chart-message')).toHaveCount(0);
+	await page.setViewportSize({width:390,height:844});
+	await expectNoHorizontalOverflow(page);
+	const mobileTimeframeControls=page.getByRole('group',{name:'Chart timeframe'});
+	await expect(mobileTimeframeControls.getByRole('button',{name:'1H',exact:true})).toBeVisible();
+	await mobileTimeframeControls.getByRole('button',{name:'1H',exact:true}).click();
+	await expect(mobileTimeframeControls.getByRole('button',{name:'1H',exact:true})).toHaveAttribute('aria-pressed','true');
 });
 
 test('REAL funding remains internal and orders fail closed without market data',async({browser,page})=>{
@@ -2495,29 +2507,90 @@ test('DEMO trading supports cash-backed buy and owned-unit sell execution',async
 		await instrument.click();
 		await expect(tradePage.locator('.live-chart-data-status')).toContainText('SIMULATED · Aurevia DEMO');
 		await expect(tradePage.getByText('Demo price',{exact:true})).toBeVisible();
+		const startingWalletResponse=await tradePage.request.get('/api/wallet');
+		expect(startingWalletResponse.ok()).toBe(true);
+		const startingBalance=Number((await startingWalletResponse.json()).balance);
 		const orderResponsePromise=tradePage.waitForResponse(response=>response.url().endsWith('/api/orders')&&response.request().method()==='POST');
 		await tradePage.getByRole('button',{name:'Place BUY order'}).click();
 		await expect(tradePage.locator('.trade-message')).toContainText('Order filled.');
 		const orderResponse=await orderResponsePromise;
 		expect(orderResponse.ok()).toBeTruthy();
-		const order=await orderResponse.json();
-		expect(order.status).toBe('FILLED');
-		expect(order.executions).toHaveLength(1);
+		const buyOrder=await orderResponse.json();
+		expect(buyOrder.status).toBe('FILLED');
+		expect(buyOrder.executions).toHaveLength(1);
+		const [buyWalletResponse,buyLedgerResponse,buyPositionsResponse]=await Promise.all([
+			tradePage.request.get('/api/wallet'),
+			tradePage.request.get('/api/ledger'),
+			tradePage.request.get('/api/positions'),
+		]);
+		expect(buyWalletResponse.ok()).toBe(true);
+		expect(buyLedgerResponse.ok()).toBe(true);
+		expect(buyPositionsResponse.ok()).toBe(true);
+		const walletAfterBuy=await buyWalletResponse.json();
+		const ledgerAfterBuy=await buyLedgerResponse.json();
+		const positionsAfterBuy=await buyPositionsResponse.json();
+		expect(Number(walletAfterBuy.balance)).toBeLessThan(startingBalance);
+		expect(Number(walletAfterBuy.balance)).toBe(Number(ledgerAfterBuy.balance));
+		const positionAfterBuy=positionsAfterBuy.find((position:{instrument:{symbol:string};quantity:number|string})=>position.instrument.symbol===symbol);
+		expect(positionAfterBuy&&Number(positionAfterBuy.quantity)>0).toBe(true);
+		await expect(tradePage.getByText('1 open',{exact:true})).toBeVisible();
 		await tradePage.getByRole('group',{name:'Order side'}).getByRole('button',{name:'Sell',exact:true}).click();
+		await expect(tradePage.getByRole('button',{name:'Place SELL order'})).toBeEnabled();
 		const sellResponsePromise=tradePage.waitForResponse(response=>response.url().endsWith('/api/orders')&&response.request().method()==='POST');
 		await tradePage.getByRole('button',{name:'Place SELL order'}).click();
 		await expect(tradePage.locator('.trade-message')).toContainText('Order filled.');
 		const sellResponse=await sellResponsePromise;
 		expect(sellResponse.ok()).toBeTruthy();
-		expect((await sellResponse.json()).status).toBe('FILLED');
-		const openPositions=await tradePage.request.get('/api/positions');
-		expect(await openPositions.json()).toHaveLength(0);
+		const sellOrder=await sellResponse.json();
+		expect(sellOrder.status).toBe('FILLED');
+		const [sellWalletResponse,sellLedgerResponse,sellPositionsResponse]=await Promise.all([
+			tradePage.request.get('/api/wallet'),
+			tradePage.request.get('/api/ledger'),
+			tradePage.request.get('/api/positions'),
+		]);
+		expect(sellWalletResponse.ok()).toBe(true);
+		expect(sellLedgerResponse.ok()).toBe(true);
+		expect(sellPositionsResponse.ok()).toBe(true);
+		const walletAfterSell=await sellWalletResponse.json();
+		const ledgerAfterSell=await sellLedgerResponse.json();
+		const positionsAfterSell=await sellPositionsResponse.json();
+		expect(Number(walletAfterSell.balance)).toBeGreaterThan(Number(walletAfterBuy.balance));
+		expect(Number(walletAfterSell.balance)).toBe(Number(ledgerAfterSell.balance));
+		expect(positionsAfterSell).toHaveLength(0);
 		const freshMarkets=await tradePage.request.get('/api/market').then(response=>response.json());
 		const freshInstrument=freshMarkets.find((item:{symbol:string})=>item.symbol===symbol);
 		const oversell=await tradePage.request.post('/api/orders',{headers:{'Idempotency-Key':randomUUID()},data:{instrumentId:freshInstrument.id,side:'SELL',type:'MARKET',quantity:1,expectedPrice:Number(freshInstrument.price),observedAt:freshInstrument.lastUpdatedAt}});
 		expect(oversell.status()).toBe(409);
 		expect((await oversell.json()).error).toBe('The sell quantity exceeds the available position or wallet asset balance.');
-		const privateActivity=await tradePage.request.get('/api/market/activity').then(response=>response.json());
+		await tradePage.reload();
+		await waitForStartup(tradePage);
+		const [ordersResponse,positionsResponse,portfolioResponse,walletResponse,ledgerResponse,activityResponse]=await Promise.all([
+			tradePage.request.get('/api/orders'),
+			tradePage.request.get('/api/positions'),
+			tradePage.request.get('/api/portfolio'),
+			tradePage.request.get('/api/wallet'),
+			tradePage.request.get('/api/ledger'),
+			tradePage.request.get('/api/market/activity'),
+		]);
+		for(const response of [ordersResponse,positionsResponse,portfolioResponse,walletResponse,ledgerResponse,activityResponse])expect(response.ok()).toBe(true);
+		const persistedOrders=await ordersResponse.json();
+		expect(persistedOrders.filter((order:{id:string})=>[buyOrder.id,sellOrder.id].includes(order.id))).toHaveLength(2);
+		expect(persistedOrders.filter((order:{id:string})=>[buyOrder.id,sellOrder.id].includes(order.id)).every((order:{status:string})=>order.status==='FILLED')).toBe(true);
+		const persistedPositions=await positionsResponse.json();
+		expect(persistedPositions).toHaveLength(0);
+		const portfolio=await portfolioResponse.json();
+		const wallet=await walletResponse.json();
+		const ledger=await ledgerResponse.json();
+		expect(portfolio.accountMode).toBe('DEMO');
+		expect(wallet.accountMode).toBe('DEMO');
+		expect(ledger.accountMode).toBe('DEMO');
+		expect(Number(portfolio.cashBalance)).toBeGreaterThan(0);
+		expect(Number(wallet.balance)).toBe(Number(ledger.balance));
+		expect(Number(portfolio.cashBalance)).toBe(Number(ledger.balance));
+		expect(portfolio.holdings.some((holding:{category:string;name:string})=>holding.category==='Cash'&&holding.name==='Aurevia wallet cash')).toBe(true);
+		expect(ledger.transactions.some((entry:{transaction:{reference:string}})=>entry.transaction.reference===`TRADE:BUY:${buyOrder.id}`)).toBe(true);
+		expect(ledger.transactions.some((entry:{transaction:{reference:string}})=>entry.transaction.reference===`TRADE:SELL:${sellOrder.id}`)).toBe(true);
+		const privateActivity=await activityResponse.json();
 		expect(privateActivity.source).toBe('DEMO practice activity records');
 		expect(privateActivity.activity.filter((event:{instrument:string;accountMode:string})=>event.instrument===symbol&&event.accountMode==='DEMO')).toHaveLength(2);
 		const unrelatedUser=await createIsolatedDemoUser('unrelated-activity');
@@ -4218,6 +4291,7 @@ test('authentication session cookies are protected and sign-in requires a CSRF t
 	await loginAs(page,user.email,user.password);
 	const sessionCookie=(await page.context().cookies()).find(cookie=>cookie.name.endsWith('session-token'));
 	expect(sessionCookie).toMatchObject({httpOnly:true,sameSite:'Lax',path:'/'});
+	expect(sessionCookie?.expires).toBeGreaterThan(Date.now()/1000+29*24*60*60);
 
 	const unauthenticatedContext=await browser.newContext();
 	try{
@@ -4229,6 +4303,79 @@ test('authentication session cookies are protected and sign-in requires a CSRF t
 		expect(response.headers().location).toContain('csrf=true');
 		expect(await (await unauthenticatedContext.request.get('/api/auth/session')).json()).not.toHaveProperty('user');
 	}finally{await unauthenticatedContext.close();}
+});
+
+test('persistent sessions survive browser restart, navigation, account modes, and explicit logout',async({browser})=>{
+	test.setTimeout(120_000);
+	const user=await createIsolatedDemoUser('persistent-session');
+	const userId=(await db.user.findUniqueOrThrow({where:{email:user.email},select:{id:true}})).id;
+	const browserType=browser.browserType();
+	const profileDir=await mkdtemp(join(tmpdir(),'aurevia-persistent-session-'));
+	const openPersistentBrowser=()=>browserType.launchPersistentContext(profileDir,{
+		headless:true,
+		viewport:{width:1440,height:900},
+		...(browserType.name()==='chromium'&&process.env.AUREVIA_E2E_CHROMIUM_EXECUTABLE
+			?{executablePath:process.env.AUREVIA_E2E_CHROMIUM_EXECUTABLE}
+			:{ }),
+	});
+	let context=await openPersistentBrowser();
+	try{
+		const page=await context.newPage();
+		await loginAs(page,user.email,user.password);
+		const appOrigin=new URL(page.url()).origin;
+		await page.reload();
+		expect((await page.request.get('/api/dashboard')).status()).toBe(200);
+		const cookie=(await context.cookies()).find(item=>item.name.endsWith('session-token'));
+		expect(cookie?.expires).toBeGreaterThan(Date.now()/1000+29*24*60*60);
+		await selectAccountMode(page,'REAL');
+		const activeSession=await db.securitySession.findFirst({where:{userId,revokedAt:null},select:{id:true}});
+		if(!activeSession)throw new Error('Persistent session record was not created.');
+		const simulatedLastActivity=new Date(Date.now()-7*24*60*60_000);
+		await db.securitySession.update({
+			where:{id:activeSession.id},
+			data:{lastActivityAt:simulatedLastActivity,expiresAt:new Date(simulatedLastActivity.getTime()+AUTH_SESSION_MAX_AGE_SECONDS*1000)},
+		});
+
+		await context.close();
+		context=await openPersistentBrowser();
+		const restoredPage=await context.newPage();
+		for(const path of ['/dashboard','/markets','/trade','/portfolio','/settings']){
+			const response=await restoredPage.goto(new URL(path,appOrigin).href);
+			expect(response?.status(),`${path} after browser restart`).toBe(200);
+			await expect(restoredPage.locator('.site-nav-user-shell')).toBeVisible();
+		}
+		const renewedSession=await db.securitySession.findUniqueOrThrow({where:{id:activeSession.id},select:{lastActivityAt:true,expiresAt:true}});
+		expect(renewedSession.lastActivityAt.getTime()).toBeGreaterThan(simulatedLastActivity.getTime());
+		expect(renewedSession.expiresAt.getTime()).toBeGreaterThan(Date.now()+29*24*60*60_000);
+		const concurrentPages=await Promise.all([context.newPage(),context.newPage(),context.newPage()]);
+		await Promise.all(concurrentPages.map(async concurrentPage=>{
+			const response=await concurrentPage.goto(new URL('/dashboard',appOrigin).href);
+			expect(response?.status(),'simultaneous dashboard refresh').toBe(200);
+		}));
+		await Promise.all(concurrentPages.map(concurrentPage=>concurrentPage.close()));
+		await selectAccountMode(restoredPage,'DEMO');
+		await restoredPage.setViewportSize({width:390,height:844});
+		for(const path of ['/dashboard','/markets','/trade','/portfolio','/settings']){
+			const response=await restoredPage.goto(new URL(path,appOrigin).href);
+			expect(response?.status(),`${path} in mobile DEMO mode`).toBe(200);
+			await expect(restoredPage.locator('.site-nav-user-shell')).toBeVisible();
+		}
+
+		const dismissInstallPrompt=restoredPage.getByRole('button',{name:'Not now'});
+		if(await dismissInstallPrompt.isVisible())await dismissInstallPrompt.click();
+		await logout(restoredPage);
+		expect(await restoredPage.request.get('/api/dashboard').then(response=>response.status())).toBe(401);
+		expect(await restoredPage.request.get('/api/auth/session').then(response=>response.json())).not.toHaveProperty('user');
+		await context.close();
+		context=await openPersistentBrowser();
+		const reopenedPage=await context.newPage();
+		await reopenedPage.goto(new URL('/dashboard',appOrigin).href);
+		await expect(reopenedPage).toHaveURL(/\/login\?callbackUrl=/);
+		expect(await reopenedPage.request.get('/api/auth/session').then(response=>response.json())).not.toHaveProperty('user');
+	}finally{
+		await context.close();
+		await rm(profileDir,{recursive:true,force:true});
+	}
 });
 
 test('password changes require fresh credentials and revoke other sessions',async({browser,page})=>{
