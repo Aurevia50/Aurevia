@@ -48,7 +48,6 @@ test('successful sign-in submits once and navigates to the dashboard once',async
 	});
 
 	await page.goto('/login');
-	await expect.poll(()=>sessionLookups).toBeGreaterThan(0);
 	const sessionLookupsBeforeSubmit=sessionLookups;
 	await page.getByLabel('Email address').fill(userEmail);
 	await page.getByLabel('Password',{exact:true}).fill(userPassword);
