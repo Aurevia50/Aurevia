@@ -7,6 +7,10 @@ export type ChartCandle = {
 	volume:number|null;
 };
 
+export type ChartLogicalRange={from:number;to:number};
+
+const chartRightOffset=6;
+
 export function chartIntervalSeconds(interval:string|undefined,fallback=60){
 	const match=interval?.match(/^(\d+)(m|h|d|w|wk|mo)$/);
 	if(!match)return fallback;
@@ -15,6 +19,23 @@ export function chartIntervalSeconds(interval:string|undefined,fallback=60){
 	const unit=match[2];
 	if(!Number.isFinite(amount)||amount<1||!(unit in unitSeconds))return fallback;
 	return amount*unitSeconds[unit];
+}
+
+export function initialChartLogicalRange(candleCount:number,chartWidth:number):ChartLogicalRange|null{
+	if(!Number.isInteger(candleCount)||candleCount<2||!Number.isFinite(chartWidth)||chartWidth<=0)return null;
+	const plotWidth=Math.max(0,chartWidth-76);
+	const visibleCount=Math.min(candleCount,Math.max(24,Math.min(120,Math.floor(plotWidth/8)-chartRightOffset)));
+	return {from:Math.max(0,candleCount-visibleCount),to:candleCount-1+chartRightOffset};
+}
+
+export function chartPricePrecision(candles:ChartCandle[],assetType?:'INDEX'|'STOCK'|'FOREX'|'CRYPTO',referencePrice?:number){
+	const values=candles.flatMap(candle=>[candle.open,candle.high,candle.low,candle.close]);
+	if(typeof referencePrice==='number'&&Number.isFinite(referencePrice))values.push(referencePrice);
+	const observed=values.reduce((precision,value)=>Math.max(precision,decimalPlaces(value)),2);
+	const lastPrice=referencePrice??candles[candles.length-1]?.close;
+	const instrumentMinimum=assetType==='FOREX'?5:
+		assetType==='CRYPTO'&&lastPrice!==undefined?(lastPrice<.01?8:lastPrice<1?6:2):2;
+	return Math.min(8,Math.max(observed,instrumentMinimum));
 }
 
 export function normalizeChartCandles(candles:ChartCandle[]):ChartCandle[]{
@@ -57,34 +78,30 @@ export function aggregateChartCandles(candles:ChartCandle[],interval:'3m'|'4h'|'
 	}));
 }
 
-export function updateChartCandle(candles:ChartCandle[],price:number,timestamp:number,limit:number,intervalSeconds=60,interval?:string):ChartCandle[]{
-	if(!Number.isFinite(price)||price<=0||!Number.isFinite(timestamp)||!Number.isInteger(limit)||limit<1||!Number.isFinite(intervalSeconds)||intervalSeconds<1)return candles;
+export function updateChartCandle(candles:ChartCandle[],price:number,timestamp:number,intervalSeconds=60,interval?:string):ChartCandle[]{
+	if(!Number.isFinite(price)||price<=0||!Number.isFinite(timestamp)||!Number.isFinite(intervalSeconds)||intervalSeconds<1)return candles;
 	const time=candleStart(timestamp,intervalSeconds,interval);
 	const latest=candles[candles.length-1];
-	if(latest&&time<latest.time)return candles;
-	if(latest&&time===latest.time){
-		return [
-			...candles.slice(0,-1),
-			{...latest,high:Math.max(latest.high,price),low:Math.min(latest.low,price),close:price},
-		].slice(-limit);
-	}
-
-	function candleStart(timestamp:number,intervalSeconds:number,interval?:string){
-		const date=new Date(timestamp);
-		if(interval==='1wk'){
-			date.setUTCHours(0,0,0,0);
-			date.setUTCDate(date.getUTCDate()-(date.getUTCDay()+6)%7);
-			return Math.floor(date.getTime()/1000);
-		}
-		if(interval==='1mo')return Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),1)/1000;
-		return Math.floor(timestamp/1000/intervalSeconds)*intervalSeconds;
-	}
+	if(!latest||time!==latest.time)return candles;
 	return [
-		...candles,
-		{time,open:price,high:price,low:price,close:price,volume:null},
-	].slice(-limit);
+		...candles.slice(0,-1),
+		{...latest,high:Math.max(latest.high,price),low:Math.min(latest.low,price),close:price},
+	];
 }
 
-export function createQuoteOnlyCandle(price:number,timestamp:number,interval:string):ChartCandle[]{
-	return updateChartCandle([],price,timestamp,1,chartIntervalSeconds(interval),interval);
+function candleStart(timestamp:number,intervalSeconds:number,interval?:string){
+	const date=new Date(timestamp);
+	if(interval==='1wk'){
+		date.setUTCHours(0,0,0,0);
+		date.setUTCDate(date.getUTCDate()-(date.getUTCDay()+6)%7);
+		return Math.floor(date.getTime()/1000);
+	}
+	if(interval==='1mo')return Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),1)/1000;
+	return Math.floor(timestamp/1000/intervalSeconds)*intervalSeconds;
+}
+
+function decimalPlaces(value:number){
+	const [coefficient,exponentText]=Math.abs(value).toString().toLowerCase().split('e');
+	const fractionalDigits=coefficient.split('.')[1]?.length??0;
+	return Math.max(0,fractionalDigits-Number(exponentText||0));
 }

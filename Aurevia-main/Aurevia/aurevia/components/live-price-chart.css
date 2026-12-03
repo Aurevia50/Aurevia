@@ -14,6 +14,14 @@
 	font-variant-numeric:tabular-nums;
 }
 
+.live-chart-wrap .live-chart-canvas{
+	width:100%;
+	height:clamp(280px,42vh,390px);
+	min-width:0;
+	min-height:280px;
+	background:linear-gradient(180deg,rgba(255,255,255,.012),transparent 30%);
+}
+
 .live-chart-wrap .live-chart-toolbar{
 	display:flex;
 	flex-wrap:wrap;
@@ -27,9 +35,12 @@
 .live-chart-wrap .live-chart-timeframes,
 .live-chart-wrap .live-chart-tools{
 	display:flex;
+	min-width:0;
 	align-items:center;
 	gap:3px;
 }
+
+.live-chart-wrap .live-chart-tools{flex-wrap:wrap}
 
 .live-chart-wrap .live-chart-timeframes{
 	max-width:100%;
@@ -276,10 +287,6 @@
 	letter-spacing:.06em;
 }
 
-.live-chart-wrap .live-chart-canvas{
-	background:linear-gradient(180deg,rgba(255,255,255,.012),transparent 30%);
-}
-
 .live-chart-wrap .live-chart-indicators{
 	display:grid;
 	gap:8px;
@@ -357,6 +364,7 @@
 }
 
 .live-chart-wrap.is-fullscreen .live-chart-canvas{
+	height:auto;
 	min-height:0;
 	flex:1;
 }
@@ -373,6 +381,8 @@
 	.live-chart-wrap .live-chart-toolbar button{min-height:32px;padding-inline:8px}
 	.live-chart-wrap .live-chart-data-status{margin-left:0}
 	.live-chart-wrap .live-chart-timeframes{width:100%;justify-content:flex-start}
+	.live-chart-wrap .live-chart-tools{width:100%}
+	.live-chart-wrap .live-chart-canvas{height:clamp(240px,38vh,320px);min-height:240px}
 	.live-chart-market-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;padding:11px}
 	.live-chart-market-last{grid-column:1/-1}
 	.live-chart-market-last>strong{font-size:22px}

@@ -6,7 +6,6 @@ import Nav from "@/components/Nav";
 import { useLocale } from "@/lib/i18n-context";
 import {TIMEFRAMES,getMarketAssetForTradingSymbol,isExternalMarketDataSource,isMarketExecutionQuoteSource,isRealOrderQuoteSource,type MarketQuote,type TimeframeId} from "@/lib/live-market";
 import {normalizeDemoTradeCandles} from "@/lib/demo-trade-chart";
-import {createQuoteOnlyCandle} from "@/lib/chart-candles";
 import {marketHistoryCacheKey,readMarketHistoryCache,writeMarketHistoryCache,type MarketHistoryResponse} from "@/lib/market-history-cache";
 import {getOrCreateDeviceId,readWorkspaceState,workspaceStorageKey,writeWorkspaceState} from "@/lib/workspace-persistence";
 import {MINIMUM_ORDER_NOTIONAL_USD} from "@/lib/trade-constants";
@@ -394,12 +393,6 @@ export default function Trade() {
       setChartLoading(true);
       setChartError("");
       const interval=TIMEFRAMES.find(item=>item.id===chartTimeframe)?.interval||"1m";
-      const demoFallbackPrice=demoMark??currentChartPrice.current;
-      if(accountMode==="DEMO"&&!chartAssetId&&!providerHistoryLoaded.current&&Number.isFinite(demoFallbackPrice)&&Number(demoFallbackPrice)>0){
-        setLiveCandles(createQuoteOnlyCandle(Number(demoFallbackPrice),Date.now(),interval));
-        setChartSource("Aurevia DEMO");
-        setChartQuoteOnly(false);
-      }
       try{
         let history:{candles:typeof liveCandles;source:string};
         if(!chartAssetId){
@@ -407,7 +400,7 @@ export default function Trade() {
           const response=await fetch(`/api/candles?instrumentId=${encodeURIComponent(selected)}&range=${DEMO_CANDLE_RANGES[chartTimeframe]}&limit=500`,{cache:"no-store"});
           if(!response.ok)throw new Error("Simulated market candles are unavailable.");
           const rows=await response.json() as Array<{ts:string;open:number|string;high:number|string;low:number|string;close:number|string;volume:number|string|null}>;
-          history={candles:normalizeDemoTradeCandles(rows,demoMark??NaN,Date.now(),interval),source:"Aurevia DEMO"};
+          history={candles:normalizeDemoTradeCandles(rows,interval),source:"Aurevia DEMO"};
         }else{
           const response=await fetch(`/api/live-markets/${encodeURIComponent(chartAssetId)}?timeframe=${chartTimeframe}`,{cache:"no-store"});
           const result=await response.json();
@@ -449,7 +442,7 @@ export default function Trade() {
           const quoteIsFresh=accountMode==="REAL"&&!!quote&&isMarketExecutionQuoteSource(quote.source)&&
             !quote.isStale&&Number.isFinite(quote.price)&&quote.price>0&&quoteAge>=-5_000&&quoteAge<=30_000;
           if(!providerHistoryLoaded.current&&quoteIsFresh&&quote){
-            setLiveCandles(createQuoteOnlyCandle(quote.price,Date.parse(quote.updatedAt),interval));
+            setLiveCandles([]);
             setChartSource(quote.source);
             setChartQuoteOnly(true);
             setChartError("");

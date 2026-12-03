@@ -7,7 +7,7 @@ import {
 	type IChartApi,type IPriceLine,type ISeriesApi,type UTCTimestamp,
 } from 'lightweight-charts';
 import {CHART_TIMEFRAMES,TIMEFRAMES,type MarketCandle,type MarketQuote,type TimeframeId,isMarketExecutionQuoteSource} from '@/lib/live-market';
-import {chartIntervalSeconds,normalizeChartCandles,updateChartCandle,type ChartCandle} from '@/lib/chart-candles';
+import {chartIntervalSeconds,chartPricePrecision,initialChartLogicalRange,normalizeChartCandles,updateChartCandle,type ChartCandle} from '@/lib/chart-candles';
 import {readChartTheme} from '@/lib/chart-theme';
 import {getOrCreateDeviceId,readWorkspaceState,workspaceStorageKey,writeWorkspaceState} from '@/lib/workspace-persistence';
 import './live-price-chart.css';
@@ -42,6 +42,7 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 	const workspaceKeyRef=useRef('');
 	const restoredViewKey=useRef('');
 	const viewSaveTimer=useRef<number|undefined>(undefined);
+	const pricePrecisionRef=useRef(2);
 	const [workspaceKey,setWorkspaceKey]=useState('');
 	const [workspaceReady,setWorkspaceReady]=useState(false);
 	const [showAverages,setShowAverages]=useState(false);
@@ -134,6 +135,7 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 	const internalHistory=allowSimulatedHistory&&source==='Aurevia Internal';
 	const chartHistoryAvailable=providerHistory||simulatedHistory||internalHistory;
 	const displayCandles=useMemo(()=>chartHistoryAvailable?normalizeChartCandles(candles):[],[candles,chartHistoryAvailable]);
+	const pricePrecision=useMemo(()=>chartPricePrecision(displayCandles,quote?.asset.type,quote?.price),[displayCandles,quote?.asset.type,quote?.price]);
 	const activeInterval=interval||TIMEFRAMES.find(item=>item.id===timeframe)?.interval||'1m';
 	const candleIntervalSeconds=chartIntervalSeconds(activeInterval);
 	const quoteTimestamp=quote?Date.parse(quote.updatedAt):NaN;
@@ -160,10 +162,10 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 		const previous=previousAlertPrice.current;
 		previousAlertPrice.current=quotePrice;
 		if(previous!==undefined&&((previous<priceAlert&&quotePrice>=priceAlert)||(previous>priceAlert&&quotePrice<=priceAlert))){
-			setAlertMessage(`Price crossed ${formatChartPrice(priceAlert)}. This alert is active only while this chart is open.`);
+			setAlertMessage(`Price crossed ${formatChartPrice(priceAlert,pricePrecision)}. This alert is active only while this chart is open.`);
 			setPriceAlert(null);
 		}
-	},[priceAlert,quotePrice]);
+	},[priceAlert,pricePrecision,quotePrice]);
 
 	useEffect(()=>{
 		if(!replayPlaying)return;
@@ -193,11 +195,11 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 			layout:{background:{type:ColorType.Solid,color:'transparent'},textColor:palette.label,fontFamily:'Avenir Next, Segoe UI, sans-serif',fontSize:12},
 			grid:{vertLines:{color:palette.grid,style:LineStyle.Solid},horzLines:{color:palette.grid,style:LineStyle.Solid}},
 			crosshair:{mode:CrosshairMode.Normal,vertLine:{color:palette.accent,width:1,style:LineStyle.Dashed,labelBackgroundColor:palette.accent},horzLine:{color:palette.accent,width:1,style:LineStyle.Dashed,labelBackgroundColor:palette.accent}},
-			rightPriceScale:{borderColor:palette.border,minimumWidth:72,alignLabels:true,scaleMargins:{top:.1,bottom:.22}},
-			timeScale:{borderColor:palette.border,timeVisible:true,secondsVisible:false,rightOffset:6,barSpacing:7,minBarSpacing:3,lockVisibleTimeRangeOnResize:true},
+			rightPriceScale:{borderColor:palette.border,minimumWidth:76,alignLabels:true,scaleMargins:{top:.1,bottom:.22}},
+			timeScale:{borderColor:palette.border,timeVisible:true,secondsVisible:false,rightOffset:6,barSpacing:8,minBarSpacing:4,maxBarSpacing:14,lockVisibleTimeRangeOnResize:true},
 			handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},
 			handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:{time:true,price:true}},
-			localization:{priceFormatter:(value:number)=>formatChartPrice(value)},
+			localization:{priceFormatter:(value:number)=>formatChartPrice(value,pricePrecisionRef.current)},
 		});
 		const initialSeries=createCandleSeries(chart,palette);
 		const volume=chart.addSeries(HistogramSeries,{priceFormat:{type:'volume'},priceScaleId:'volume',lastValueVisible:false,priceLineVisible:false});
@@ -257,12 +259,22 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 				rightPriceScale:{borderColor:next.border},
 				timeScale:{borderColor:next.border},
 			});
+			candleSeries.current?.applyOptions(candleSeriesThemeOptions(next));
 			volume.setData(volumeData(candlesRef.current,next));
 		};
 		window.addEventListener('aurevia-theme-change',updateTheme);
 		const observer=new ResizeObserver(entries=>{
 			const width=entries[0]?.contentRect.width;
-			if(width)chart.applyOptions({width});
+			if(width){
+				chart.applyOptions({width,layout:{fontSize:width<420?10:12},rightPriceScale:{minimumWidth:width<420?70:76}});
+				if(!hasFit.current&&candlesRef.current.length){
+					const range=initialChartLogicalRange(candlesRef.current.length,width);
+					if(range){
+						chart.timeScale().setVisibleLogicalRange(range);
+						hasFit.current=true;
+					}
+				}
+			}
 		});
 		observer.observe(host.current);
 		return()=>{
@@ -287,9 +299,15 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 	},[]);
 
 	useEffect(()=>{
-		if(!displayCandles.length&&(loading||error)){
-			return;
-		}
+		pricePrecisionRef.current=pricePrecision;
+		const chart=chartRef.current;
+		const series=candleSeries.current;
+		const priceFormat={type:'price' as const,precision:pricePrecision,minMove:10**-pricePrecision};
+		series?.applyOptions({priceFormat});
+		chart?.applyOptions({localization:{priceFormatter:(value:number)=>formatChartPrice(value,pricePrecision)}});
+	},[pricePrecision]);
+
+	useEffect(()=>{
 		if(!chartRef.current||!candleSeries.current||!volumeSeries.current)return;
 		syncCandleSeries(candleSeries.current,volumeSeries.current,renderedCandlesRef.current,displayCandles,readChartTheme());
 		renderedCandlesRef.current=displayCandles;
@@ -302,9 +320,15 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 			return;
 		}
 		if(!hasFit.current||currentTimeframe.current!==timeframe){
-			chartRef.current.timeScale().fitContent();
-			hasFit.current=true;
-			currentTimeframe.current=timeframe;
+			const width=host.current?.clientWidth??0;
+			const range=initialChartLogicalRange(displayCandles.length,width);
+			if(range){
+				chartRef.current.timeScale().setVisibleLogicalRange(range);
+				hasFit.current=true;
+				currentTimeframe.current=timeframe;
+			}else if(displayCandles.length===1&&width>0){
+				chartRef.current.timeScale().fitContent();
+			}
 		}else if(autoFollowRef.current){
 			chartRef.current.timeScale().scrollToRealTime();
 		}
@@ -353,7 +377,7 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 		const series=candleSeries.current;
 		if(!providerHistory||!candlesRef.current.length||!series||!quoteIsCurrent||quotePrice===undefined||!quote)return;
 		const timestamp=Date.parse(quote.updatedAt);
-		const updated=updateChartCandle(candlesRef.current,quotePrice,timestamp,2_000,candleIntervalSeconds,activeInterval);
+		const updated=updateChartCandle(candlesRef.current,quotePrice,timestamp,candleIntervalSeconds,activeInterval);
 		if(updated!==candlesRef.current){
 			const latest=updated[updated.length-1];
 			if(latest){
@@ -371,7 +395,9 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 		const series=candleSeries.current;
 		if(currentPriceLine.current&&series)series.removePriceLine(currentPriceLine.current);
 		currentPriceLine.current=null;
-		if(!quotePrice||!series)return;
+		if(!series)return;
+		series.applyOptions({lastValueVisible:quotePrice===undefined});
+		if(quotePrice===undefined)return;
 		const palette=readChartTheme();
 		currentPriceLine.current=series.createPriceLine({
 			price:quotePrice,color:palette.accent,lineWidth:1,lineStyle:LineStyle.Dashed,
@@ -449,7 +475,7 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 		const value=Number(alertInput);
 		if(!Number.isFinite(value)||value<=0)return;
 		setPriceAlert(value);
-		setAlertMessage(`Alert set for ${formatChartPrice(value)} while this chart is open.`);
+		setAlertMessage(`Alert set for ${formatChartPrice(value,pricePrecision)} while this chart is open.`);
 		setAlertInput('');
 		setAlertOpen(false);
 	}
@@ -476,10 +502,10 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 
 	return <div className={`live-chart-wrap ${isFullscreen?'is-fullscreen':''}`} ref={wrap}>
 		{marketStatsQuote&&<div className="live-chart-market-summary" role="region" aria-label="Market summary">
-			<div className="live-chart-market-last"><span>LAST PRICE</span><strong>{formatChartPrice(marketStatsQuote.price)} {marketStatsQuote.asset.currency}</strong><small className={marketStatsQuote.changePercent>=0?'is-up':'is-down'}>{marketStatsQuote.changeKnown===false?'Change unavailable':`${formatSignedPrice(marketStatsQuote.change)} (${formatSignedPercent(marketStatsQuote.changePercent)})`}</small></div>
+			<div className="live-chart-market-last"><span>LAST PRICE</span><strong>{formatChartPrice(marketStatsQuote.price,pricePrecision)} {marketStatsQuote.asset.currency}</strong><small className={marketStatsQuote.changePercent>=0?'is-up':'is-down'}>{marketStatsQuote.changeKnown===false?'Change unavailable':`${formatSignedPrice(marketStatsQuote.change,pricePrecision)} (${formatSignedPercent(marketStatsQuote.changePercent)})`}</small></div>
 			<MarketStat label={`${marketPeriod} CHANGE`} value={marketStatsQuote.changeKnown===false?'—':formatSignedPercent(marketStatsQuote.changePercent)} positive={marketStatsQuote.changePercent>=0}/>
-			<MarketStat label={`${marketPeriod} HIGH`} value={marketStatsQuote.dayHigh===null?'—':formatChartPrice(marketStatsQuote.dayHigh)}/>
-			<MarketStat label={`${marketPeriod} LOW`} value={marketStatsQuote.dayLow===null?'—':formatChartPrice(marketStatsQuote.dayLow)}/>
+			<MarketStat label={`${marketPeriod} HIGH`} value={marketStatsQuote.dayHigh===null?'—':formatChartPrice(marketStatsQuote.dayHigh,pricePrecision)}/>
+			<MarketStat label={`${marketPeriod} LOW`} value={marketStatsQuote.dayLow===null?'—':formatChartPrice(marketStatsQuote.dayLow,pricePrecision)}/>
 			<MarketStat label="VOLUME" value={marketStatsQuote.volume===null?'—':formatVolume(marketStatsQuote.volume)}/>
 		</div>}
 		<div className="live-chart-toolbar" role="toolbar" aria-label="Chart display controls">
@@ -529,29 +555,32 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 					<span className="live-chart-candle-time">{formatCandleTime(shown.time,activeInterval)}</span>
 					{!quoteOnly&&<>
 						<span className={`live-chart-candle-direction ${candleIsUp?'is-up':'is-down'}`}>{candleIsUp?'Bullish':'Bearish'}</span>
-						<span className={`live-chart-candle-change ${candleIsUp?'is-up':'is-down'}`}>{formatSignedPrice(candleChange)} ({formatSignedPercent(candleChangePercent)})</span>
+						<span className={`live-chart-candle-change ${candleIsUp?'is-up':'is-down'}`}>{formatSignedPrice(candleChange,pricePrecision)} ({formatSignedPercent(candleChangePercent)})</span>
 					</>}
 				</>}
-				{quote&&quoteIsUsable&&<span className="live-chart-update">{quoteIsCurrent?'QUOTE':'LAST QUOTE'} {new Date(quote.updatedAt).toLocaleTimeString()}</span>}
+				{quote&&quoteIsUsable&&!quoteOnly&&<span className="live-chart-update">{quoteIsCurrent?'QUOTE':'LAST QUOTE'} {new Date(quote.updatedAt).toLocaleTimeString()}</span>}
+				{quoteOnly&&quote&&quoteIsUsable&&<span className="live-chart-update">LATEST VERIFIED QUOTE {new Date(quote.updatedAt).toLocaleTimeString()}</span>}
 			</div>
 			{shown
 				?quoteOnly
-					?<div className="live-chart-readout-values"><span className="live-chart-quote-mark">Latest provider quote <b>{formatChartPrice(shown.close)}</b></span></div>
+					?<div className="live-chart-readout-values"><span className="live-chart-quote-mark">OHLC history is unavailable; no candlesticks are shown.</span></div>
 					:<div className="live-chart-readout-values" aria-label="Open, high, low, close and volume">
-						<CandleValue label="O" value={shown.open}/>
-						<CandleValue label="H" value={shown.high}/>
-						<CandleValue label="L" value={shown.low}/>
-						<CandleValue label="C" value={shown.close} emphasis/>
-						<CandleValue label="V" value={shown.volume===null?null:formatVolume(shown.volume)}/>
+						<CandleValue label="O" value={shown.open} precision={pricePrecision}/>
+						<CandleValue label="H" value={shown.high} precision={pricePrecision}/>
+						<CandleValue label="L" value={shown.low} precision={pricePrecision}/>
+						<CandleValue label="C" value={shown.close} precision={pricePrecision} emphasis/>
+						<CandleValue label="V" value={shown.volume===null?null:formatVolume(shown.volume)} precision={pricePrecision}/>
 					</div>
+				:quoteOnly&&quoteIsUsable
+					?<div className="live-chart-readout-values"><span className="live-chart-quote-mark">Latest quote is shown above. OHLC history is unavailable.</span></div>
 				:<div className="live-chart-readout-values"><span>{loading?'Loading chart…':unavailableMessage||'OHLC values unavailable'}</span></div>}
 		</div>
-		<div className={`live-chart-canvas ${drawingEnabled?'is-drawing':''}`} style={isFullscreen?{minHeight:0,flex:1}:{height:'clamp(280px, 42vh, 390px)',minHeight:280}} ref={host} aria-hidden={!chartHistoryAvailable}/>
+		<div className={`live-chart-canvas ${drawingEnabled?'is-drawing':''}`} style={isFullscreen?{minHeight:0,flex:1}:undefined} ref={host} aria-hidden={!chartHistoryAvailable}/>
 		{(showRsi||showMacd)&&<div className="live-chart-indicators">
 			{showRsi&&<IndicatorPanel title="RSI 14" values={rsiValues} fixedRange={[0,100]} lastValue={rsiValues.at(-1)?.value}/>}
 			{showMacd&&<IndicatorPanel title="MACD 12 · 26 · 9" values={macdValues} lastValue={macdValues.at(-1)?.value}/>}
 		</div>}
-		{priceAlert!==null&&<p className="live-chart-message" role="status">Price alert active at {formatChartPrice(priceAlert)} while this chart is open.</p>}
+		{priceAlert!==null&&<p className="live-chart-message" role="status">Price alert active at {formatChartPrice(priceAlert,pricePrecision)} while this chart is open.</p>}
 		{alertMessage&&<p className="live-chart-message" role="status">{alertMessage}</p>}
 		{unavailableMessage&&<div className="live-chart-message" role="status">{unavailableMessage}</div>}
 		{quoteOnly&&<div className="live-chart-message" role="status">Historical candles unavailable. Showing the latest verified provider quote only.</div>}
@@ -562,10 +591,20 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 }
 
 function createCandleSeries(chart:IChartApi,palette:ReturnType<typeof readChartTheme>):CandleSeries{
-	return chart.addSeries(CandlestickSeries,{
+	return chart.addSeries(CandlestickSeries,candleSeriesOptions(palette));
+}
+
+function candleSeriesOptions(palette:ReturnType<typeof readChartTheme>){
+	return {
+		...candleSeriesThemeOptions(palette),lastValueVisible:true,priceLineVisible:false,
+	};
+}
+
+function candleSeriesThemeOptions(palette:ReturnType<typeof readChartTheme>){
+	return {
 		upColor:palette.positive,downColor:palette.negative,borderVisible:true,borderUpColor:palette.positive,borderDownColor:palette.negative,
-		wickUpColor:palette.positive,wickDownColor:palette.negative,lastValueVisible:true,priceLineVisible:false,
-	});
+		wickVisible:true,wickUpColor:palette.positive,wickDownColor:palette.negative,
+	};
 }
 
 function syncCandleSeries(series:CandleSeries,volume:ISeriesApi<'Histogram'>,previous:ChartCandle[],next:ChartCandle[],palette:ReturnType<typeof readChartTheme>){
@@ -671,8 +710,9 @@ function IndicatorPanel({title,values,fixedRange,lastValue}:{title:string;values
 	</div>;
 }
 
-function formatChartPrice(value:number){return value.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:value<10?5:2});}
-function formatSignedPrice(value:number){return `${value>0?'+':''}${formatChartPrice(value)}`;}
+function formatChartPrice(value:number,precision=pricePrecisionForValue(value)){return value.toLocaleString(undefined,{minimumFractionDigits:Math.min(2,precision),maximumFractionDigits:precision});}
+function pricePrecisionForValue(value:number){return value<.01?8:value<1?6:value<10?5:2;}
+function formatSignedPrice(value:number,precision:number){return `${value>0?'+':''}${formatChartPrice(value,precision)}`;}
 function formatSignedPercent(value:number){return `${value>0?'+':''}${value.toFixed(2)}%`;}
 function formatVolume(value:number){return new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:2}).format(value);}
 function formatCandleTime(value:number,interval:string){
@@ -683,9 +723,9 @@ function formatCandleTime(value:number,interval:string){
 	return date.toLocaleString(undefined,options);
 }
 
-function CandleValue({label,value,emphasis=false}:{label:string;value:number|string|null;emphasis?:boolean}){
+function CandleValue({label,value,precision,emphasis=false}:{label:string;value:number|string|null;precision:number;emphasis?:boolean}){
 	return <span className={`live-chart-value ${emphasis?'is-emphasis':''}`}>
-		<span>{label}</span>{' '}<b>{value===null?'—':typeof value==='number'?formatChartPrice(value):value}</b>
+		<span>{label}</span>{' '}<b>{value===null?'—':typeof value==='number'?formatChartPrice(value,precision):value}</b>
 	</span>;
 }
 

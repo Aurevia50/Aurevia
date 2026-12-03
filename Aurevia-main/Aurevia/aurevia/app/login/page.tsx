@@ -1,6 +1,6 @@
 'use client';
 
-import {FormEvent,useEffect,useState} from 'react';
+import {FormEvent,useEffect,useRef,useState} from 'react';
 import {signIn,useSession} from 'next-auth/react';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -28,7 +28,8 @@ export default function Login(){
 	const [loginSuccess,setLoginSuccess]=useState(false);
 	const [callbackUrl,setCallbackUrl]=useState('/dashboard');
 	const [busy,setBusy]=useState(false);
-	const {data:session,status,update}=useSession();
+	const submissionInProgress=useRef(false);
+	const {data:session,status}=useSession();
 
 	useEffect(()=>{
 		const query=new URLSearchParams(window.location.search);
@@ -80,7 +81,7 @@ export default function Login(){
 	},[callbackUrl,router,session?.user?.id,session?.user?.role,status]);
 
 	async function submit(event:FormEvent<HTMLFormElement>){
-		event.preventDefault();if(busy)return;setBusy(true);setError('');setLoginSuccess(false);
+		event.preventDefault();if(submissionInProgress.current)return;submissionInProgress.current=true;setBusy(true);setError('');setLoginSuccess(false);
 		try{
 			const result=await signIn('credentials',{username:identifier,email:identifier,password,rememberDevice:String(rememberDevice),redirect:false});
 			if(result?.ok){
@@ -92,10 +93,7 @@ export default function Login(){
 					console.warn('Unable to securely save the remembered sign-in email.',{errorName:storageError instanceof Error?storageError.name:'UnknownError'});
 					setStorageNotice('Secure device storage is unavailable. Your sign-in succeeded, but your email was not remembered.');
 				}
-				try{await update()}catch(error){console.error('Session refresh after sign-in failed.',error instanceof Error?error.name:'UnknownError')}
 				setLoginSuccess(true);
-				await new Promise<void>(resolve=>window.setTimeout(resolve,900));
-				router.replace(callbackUrl);
 			}else if(result?.error==='CredentialsSignin'){
 				setError('Sign-in details are incorrect.');
 			}else if(result?.error?.startsWith('AUTHENTICATION_SERVICE_UNAVAILABLE:')){
@@ -105,7 +103,7 @@ export default function Login(){
 				setError(translate('unableAuth'));
 			}
 		}catch{setError(translate('unableAuth'))}
-		finally{setBusy(false);}
+		finally{submissionInProgress.current=false;setBusy(false);}
 	}
 
 	return <><Nav/><main className="auth-scene auth-signin-scene"><div className="auth-signin-layout">

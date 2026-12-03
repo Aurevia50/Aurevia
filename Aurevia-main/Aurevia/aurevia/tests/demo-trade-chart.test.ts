@@ -10,7 +10,7 @@ describe('DEMO trade chart candles',()=>{
 			low:'98',
 			close:'100.5',
 			volume:'12.25',
-		}],100,Date.parse('2026-11-18T19:01:00Z'))).toEqual([{
+		}])).toEqual([{
 			time:Date.parse('2026-11-18T19:00:00Z')/1000,
 			open:99.5,
 			high:101,
@@ -20,23 +20,15 @@ describe('DEMO trade chart candles',()=>{
 		}]);
 	});
 
-	it('shows a clearly limited current-mark candle before simulated history exists',()=>{
-		expect(normalizeDemoTradeCandles([],125,Date.parse('2026-11-18T19:01:42Z'),'1m')).toEqual([{
-			time:Date.parse('2026-11-18T19:01:00Z')/1000,
-			open:125,
-			high:125,
-			low:125,
-			close:125,
-			volume:null,
-		}]);
-		expect(normalizeDemoTradeCandles([],0,Date.now())).toEqual([]);
+	it('does not fabricate a current-mark candle before simulated history exists',()=>{
+		expect(normalizeDemoTradeCandles([],'1m')).toEqual([]);
 	});
 
 	it('aggregates stored candles into the selected chart interval',()=>{
 		const candles=normalizeDemoTradeCandles([
 			{ts:'2026-11-18T19:00:00Z',open:'99',high:'101',low:'98',close:'100',volume:'2'},
 			{ts:'2026-11-18T19:01:00Z',open:'100',high:'103',low:'99',close:'102',volume:'3'},
-		],102,Date.parse('2026-11-18T19:02:00Z'),'5m');
+		],'5m');
 		expect(candles).toEqual([{
 			time:Math.floor(Date.parse('2026-11-18T19:00:00Z')/300_000)*300,
 			open:99,
@@ -55,8 +47,6 @@ describe('DEMO trade chart candles',()=>{
 			low:'98',
 			close:'101',
 			volume:'1',
-		}],125,Date.parse('2026-11-18T19:01:42Z'),'1m')[0]).toMatchObject({
-			open:125,high:125,low:125,close:125,volume:null,
-		});
+		}],'1m')).toEqual([]);
 	});
 });

@@ -28,3 +28,36 @@ test('sign-in experience remains responsive and exposes the existing account con
 		}
 	}
 });
+
+test('successful sign-in submits once and navigates to the dashboard once',async({page})=>{
+	const userEmail=process.env.AUREVIA_E2E_USER_EMAIL;
+	const userPassword=process.env.AUREVIA_E2E_USER_PASSWORD;
+	if(!userEmail||!userPassword)throw new Error('The isolated E2E user fixture is unavailable.');
+
+	let credentialSubmissions=0;
+	let sessionLookups=0;
+	const dashboardNavigations:string[]=[];
+	page.on('request',request=>{
+		const url=new URL(request.url());
+		if(request.method()==='POST'&&url.pathname.endsWith('/api/auth/callback/credentials'))credentialSubmissions++;
+		if(url.pathname.endsWith('/api/auth/session'))sessionLookups++;
+	});
+	page.on('framenavigated',frame=>{
+		if(frame===page.mainFrame()&&new URL(frame.url()).pathname==='/dashboard')dashboardNavigations.push(frame.url());
+	});
+
+	await page.goto('/login');
+	await expect.poll(()=>sessionLookups).toBeGreaterThan(0);
+	const sessionLookupsBeforeSubmit=sessionLookups;
+	await page.getByLabel('Email address').fill(userEmail);
+	await page.getByLabel('Password',{exact:true}).fill(userPassword);
+	await page.getByRole('button',{name:'Sign in'}).click();
+	await expect(page).toHaveURL(/\/dashboard(?:[/?#]|$)/);
+	await expect.poll(()=>credentialSubmissions).toBe(1);
+	await expect.poll(()=>sessionLookups).toBe(sessionLookupsBeforeSubmit+1);
+	await page.waitForTimeout(1100);
+
+	expect(dashboardNavigations).toHaveLength(1);
+	expect(credentialSubmissions).toBe(1);
+	expect(sessionLookups).toBe(sessionLookupsBeforeSubmit+1);
+});

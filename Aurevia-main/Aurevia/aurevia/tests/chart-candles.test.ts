@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {aggregateChartCandles,chartIntervalSeconds,createQuoteOnlyCandle,normalizeChartCandles,updateChartCandle,type ChartCandle} from '@/lib/chart-candles';
+import {aggregateChartCandles,chartIntervalSeconds,chartPricePrecision,initialChartLogicalRange,normalizeChartCandles,updateChartCandle,type ChartCandle} from '@/lib/chart-candles';
 import {CHART_TIMEFRAMES} from '@/lib/live-market';
 
 const initial:ChartCandle[]=[{time:120,open:10,high:11,low:9,close:10.5,volume:12}];
@@ -16,6 +16,25 @@ describe('chart candle updates',()=>{
 		expect(chartIntervalSeconds('1wk')).toBe(604_800);
 		expect(chartIntervalSeconds('1mo')).toBe(2_592_000);
 		expect(chartIntervalSeconds('unknown')).toBe(60);
+	});
+
+	it('chooses a readable initial window based on chart width',()=>{
+		expect(initialChartLogicalRange(200,396)).toEqual({from:166,to:205});
+		expect(initialChartLogicalRange(200,250)).toEqual({from:176,to:205});
+		expect(initialChartLogicalRange(12,1_200)).toEqual({from:0,to:17});
+		expect(initialChartLogicalRange(1,800)).toBeNull();
+		expect(initialChartLogicalRange(80,0)).toBeNull();
+	});
+
+	it('chooses price precision from the instrument and unmodified OHLC values',()=>{
+		const forex:ChartCandle[]=[{time:60,open:1.08321,high:1.08402,low:1.08291,close:1.08344,volume:null}];
+		const stock:ChartCandle[]=[{time:60,open:123.45,high:123.456,low:123.4,close:123.456,volume:1}];
+		const smallCrypto:ChartCandle[]=[{time:60,open:.0042,high:.00425,low:.0041,close:.00422,volume:1}];
+		expect(chartPricePrecision(forex,'FOREX')).toBe(5);
+		expect(chartPricePrecision(stock,'STOCK')).toBe(3);
+		expect(chartPricePrecision(smallCrypto,'CRYPTO')).toBe(8);
+		expect(chartPricePrecision([],'CRYPTO',.00000012)).toBe(8);
+		expect(chartPricePrecision([],'FOREX')).toBe(5);
 	});
 
 	it('normalizes provider candles into unique chronological bars without altering OHLCV',()=>{
@@ -55,44 +74,39 @@ describe('chart candle updates',()=>{
 		]);
 	});
 
-	it('starts forming weekly and monthly candles at calendar boundaries',()=>{
+	it('updates existing weekly and monthly provider candles at calendar boundaries',()=>{
 		const time=Date.parse('2026-11-18T12:00:00Z');
-		const weekly=updateChartCandle([],12,time,10,604_800,'1wk');
-		const monthly=updateChartCandle([],12,time,10,2_592_000,'1mo');
-		expect(weekly[0].time).toBe(Date.parse('2026-11-16T00:00:00Z')/1000);
-		expect(monthly[0].time).toBe(Date.parse('2026-11-01T00:00:00Z')/1000);
+		const weeklyStart=Date.parse('2026-11-16T00:00:00Z')/1000;
+		const monthlyStart=Date.parse('2026-11-01T00:00:00Z')/1000;
+		const weekly=updateChartCandle([{time:weeklyStart,open:10,high:11,low:9,close:10.5,volume:4}],12,time,604_800,'1wk');
+		const monthly=updateChartCandle([{time:monthlyStart,open:10,high:11,low:9,close:10.5,volume:4}],12,time,2_592_000,'1mo');
+		expect(weekly).toEqual([{time:weeklyStart,open:10,high:12,low:9,close:12,volume:4}]);
+		expect(monthly).toEqual([{time:monthlyStart,open:10,high:12,low:9,close:12,volume:4}]);
 	});
 
 	it('updates the forming interval candle without changing its open',()=>{
-		const updated=updateChartCandle(initial,12,150_500,10,60);
+		const updated=updateChartCandle(initial,12,150_500,60);
 		expect(updated).toEqual([{time:120,open:10,high:12,low:9,close:12,volume:12}]);
 	});
 
-	it('starts a candle at the next interval boundary and keeps the configured history length',()=>{
-		const updated=updateChartCandle(initial,12,180_000,1,60);
-		expect(updated).toEqual([{time:180,open:12,high:12,low:12,close:12,volume:null}]);
+	it('does not invent a candle when a quote advances beyond the last provider interval',()=>{
+		const updated=updateChartCandle(initial,12,180_000,60);
+		expect(updated).toBe(initial);
 	});
 
-	it('creates a single timestamp-aligned marker for a verified provider quote',()=>{
-		expect(createQuoteOnlyCandle(42_000,Date.parse('2026-11-18T19:02:42Z'),'5m')).toEqual([{
-			time:Math.floor(Date.parse('2026-11-18T19:02:42Z')/300_000)*300,
-			open:42_000,
-			high:42_000,
-			low:42_000,
-			close:42_000,
-			volume:null,
-		}]);
-		expect(createQuoteOnlyCandle(0,Date.now(),'1m')).toEqual([]);
+	it('does not create quote-only candles without provider history',()=>{
+		const empty:ChartCandle[]=[];
+		expect(updateChartCandle(empty,12,150_000,60)).toBe(empty);
 	});
 
 	it('aggregates updates within a five-minute candle',()=>{
 		const fiveMinuteInitial:ChartCandle[]=[{time:300,open:10,high:11,low:9,close:10.5,volume:12}];
-		const updated=updateChartCandle(fiveMinuteInitial,12,540_000,10,300);
+		const updated=updateChartCandle(fiveMinuteInitial,12,540_000,300);
 		expect(updated).toEqual([{time:300,open:10,high:12,low:9,close:12,volume:12}]);
 	});
 
 	it('ignores invalid prices and out-of-order ticks',()=>{
-		expect(updateChartCandle(initial,0,180_000,10)).toBe(initial);
-		expect(updateChartCandle(initial,12,119_000,10)).toBe(initial);
+		expect(updateChartCandle(initial,0,180_000)).toBe(initial);
+		expect(updateChartCandle(initial,12,119_000)).toBe(initial);
 	});
 });

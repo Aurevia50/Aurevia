@@ -263,7 +263,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .market-stage-price small{display:block;margin-top:5px;color:#829087;font-size:9px;letter-spacing:.04em}
 .market-stage-chart{position:relative;min-height:205px;padding-top:8px}
 .market-stage-chart .h-72{height:190px}
-.market-stage-chart .live-chart-canvas{height:190px;background:transparent!important}
+.market-stage-chart .live-chart-canvas{background:transparent!important}
 .home-market-timeframes{margin:0 0 5px}
 .market-stage-chart .recharts-cartesian-grid line{stroke:rgba(220,230,221,.07)}
 .market-stage-chart .recharts-line path{stroke:var(--color-gold)}
@@ -612,7 +612,6 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .trade-chart-timeframes{display:flex;gap:5px;margin:12px 0 4px;overflow-x:auto}
 .trade-chart-timeframes button{min-height:28px;padding:0 9px;border:1px solid var(--color-border);border-radius:3px;background:rgba(255,255,255,.025);color:#9eaa9f;font-size:9px}
 .trade-chart-timeframes button[aria-pressed="true"]{border-color:rgba(197,164,107,.55);background:rgba(197,164,107,.12);color:color-mix(in srgb,var(--color-gold) 65%,white)}
-.trade-live-chart .live-chart-canvas{height:320px}
 .trade-orderbook{min-width:0;padding:13px;border:1px solid rgba(220,230,221,.08);border-radius:5px;background:rgba(3,10,6,.38)}
 .trade-orderbook h3{display:flex;align-items:center;justify-content:space-between;color:#dce4da;font-size:12px}
 .trade-orderbook h3 small{color:var(--color-gold);font-size:7px;letter-spacing:.1em}
@@ -3275,7 +3274,7 @@ body:has(.site-nav-user-shell) main.user-dashboard-page{width:100%;max-width:165
 .user-market-quote>span{font-size:9px}
 .user-market-quote .user-dashboard-muted{color:#808d83}
 .user-market-chart-panel .live-chart-wrap{margin-top:2px}
-.user-market-chart-panel .live-chart-canvas{height:235px;background:transparent!important}
+.user-market-chart-panel .live-chart-canvas{background:transparent!important}
 .user-market-chart-panel .live-chart-readout{font-size:8px}
 .user-chart-empty{display:grid;min-height:238px;place-items:center;color:#87948a;font-size:10px}
 .user-dashboard-footnote{margin:8px 0 0;color:#748177;font-size:7px;line-height:1.55}
@@ -3423,7 +3422,6 @@ body:has(.site-nav-user-shell) main.user-dashboard-page{width:100%;max-width:165
 	.user-opportunity-grid article>p{min-height:0}
 	.user-dashboard-rail{grid-template-columns:minmax(0,1fr)}
 	.user-news-panel{grid-column:auto}
-	.user-market-chart-panel .live-chart-canvas{height:205px}
 	.user-dashboard-disclaimer{display:block}
 	.user-dashboard-disclaimer svg{display:inline-block;vertical-align:middle}
 }
@@ -5208,8 +5206,6 @@ html[data-theme="light"] .tier-request-form{border-color:rgba(15,48,84,.13);back
 html[data-theme="light"] .tier-request-form .account-label{color:#304a63}
 @media(max-width:760px){.tier-details-grid{grid-template-columns:1fr}.tier-request-form{grid-template-columns:1fr 1fr}.tier-request-form>div{grid-column:1/-1}.tier-request-form>button{justify-self:start}}
 @media(max-width:560px){.tier-page{width:min(100% - 24px,1050px);padding-top:22px}.tier-heading{align-items:flex-start;flex-direction:column;gap:10px}.tier-summary{grid-template-columns:1fr;gap:14px;padding:15px}.tier-progression{grid-template-columns:1fr;gap:8px}.tier-step{display:grid;grid-template-columns:42px 1fr;column-gap:11px;align-items:start;padding:12px}.tier-icon{grid-row:1/5}.tier-step-heading{margin-top:1px}.tier-step h2{margin-top:3px}.tier-step>p{min-height:0}.tier-step-status{margin-top:7px;padding-top:7px}.tier-request-form{grid-template-columns:1fr}.tier-request-form>div{grid-column:auto}.tier-request-form>button{justify-self:stretch}}
-@media(max-width:560px){.trade-live-chart .live-chart-canvas{height:230px}}
-
 .user-tier-progress{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,.48fr) auto;gap:18px;align-items:center;margin:0 0 14px;padding:13px 15px;border:1px solid rgba(212,167,44,.2);border-radius:6px;background:linear-gradient(145deg,rgba(18,34,25,.96),rgba(8,17,12,.98));box-shadow:0 10px 24px rgba(0,0,0,.12)}
 .user-tier-progress-copy{display:grid;gap:3px;min-width:0}
 .user-tier-progress-copy>span{color:#d9b66e;font-size:8px;font-weight:750;letter-spacing:.14em}

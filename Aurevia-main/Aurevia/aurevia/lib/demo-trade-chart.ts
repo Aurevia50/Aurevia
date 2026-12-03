@@ -40,7 +40,7 @@ function aggregateCandles(candles:ChartCandle[],interval:string):ChartCandle[]{
 	}));
 }
 
-export function normalizeDemoTradeCandles(records:DemoCandleRecord[],currentPrice:number,now=Date.now(),interval='1m'):ChartCandle[]{
+export function normalizeDemoTradeCandles(records:DemoCandleRecord[],interval='1m'):ChartCandle[]{
 	const normalized=normalizeChartCandles(records.map(record=>({
 		time:Math.floor((record.ts instanceof Date?record.ts.getTime():Date.parse(record.ts))/1000),
 		open:Number(record.open),
@@ -49,9 +49,5 @@ export function normalizeDemoTradeCandles(records:DemoCandleRecord[],currentPric
 		close:Number(record.close),
 		volume:record.volume===null?null:Number(record.volume),
 	})));
-	const candles=aggregateCandles(normalized,interval);
-	if(candles.length)return candles;
-	if(!Number.isFinite(currentPrice)||currentPrice<=0)return [];
-	const time=candleBucket(Math.floor(now/1000),interval);
-	return [{time,open:currentPrice,high:currentPrice,low:currentPrice,close:currentPrice,volume:null}];
+	return aggregateCandles(normalized,interval);
 }
