@@ -32,7 +32,7 @@ function safeAuditError(error:unknown){
   const code=error&&typeof error==='object'&&'code' in error?String(error.code):'';
   return /^[A-Z0-9_]{2,32}$/.test(code)?code:error instanceof Error?error.name:'UnknownError';
 }
-const AUTH_SESSION_VALIDATION_TIMEOUT_MS=2_500;
+const AUTH_SESSION_VALIDATION_TIMEOUT_MS=5_000;
 const AUTH_SESSION_DATABASE_GRACE_MS=60_000;
 type AuthDatabaseQueryTiming={operation:string;durationMs:number};
 type AuthDatabaseMetrics={waitMs:number;queryCount:number;queries:AuthDatabaseQueryTiming[]};

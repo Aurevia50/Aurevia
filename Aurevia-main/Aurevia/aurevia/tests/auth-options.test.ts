@@ -634,7 +634,7 @@ describe('database-backed session validation',()=>{
 
 		try{
 			const validation=jwtCallback()({token:{id:'user-1',role:'USER',sessionId:'opaque-token'}} as never);
-			await vi.advanceTimersByTimeAsync(2_600);
+			await vi.advanceTimersByTimeAsync(5_100);
 			const token=await validation;
 
 			expect(token.id).toBe('');
@@ -642,6 +642,35 @@ describe('database-backed session validation',()=>{
 				category:'DATABASE_TIMEOUT',
 				databaseQueryCount:1,
 			}));
+		}finally{
+			warning.mockRestore();
+			vi.useRealTimers();
+		}
+	});
+
+	it('allows a slow database validation to complete within its bounded deadline',async()=>{
+		vi.useFakeTimers();
+		const lastActivityAt=new Date();
+		authMocks.queryRaw.mockImplementation(()=>new Promise(resolve=>setTimeout(()=>resolve([{
+			id:'user-1',
+			name:'User',
+			email:'user@example.invalid',
+			role:'USER',
+			status:'ACTIVE',
+			accountMode:'DEMO',
+			activeSessionId:null,
+			activeSessionUpdatedAt:null,
+			securitySessionId:'security-session-1',
+			securitySessionLastActivityAt:lastActivityAt,
+		}]),3_000)));
+		const warning=vi.spyOn(console,'warn').mockImplementation(()=>{});
+
+		try{
+			const validation=jwtCallback()({token:{id:'user-1',role:'USER',sessionId:'opaque-token'}} as never);
+			await vi.advanceTimersByTimeAsync(3_000);
+
+			await expect(validation).resolves.toMatchObject({id:'user-1',sessionId:'opaque-token'});
+			expect(warning).not.toHaveBeenCalled();
 		}finally{
 			warning.mockRestore();
 			vi.useRealTimers();
