@@ -3,7 +3,7 @@ export type SupportChatPosition={left:number;top:number};
 export type SupportChatViewport={width:number;height:number;bottomInset?:number};
 
 const edgeGap=12;
-const launcherSize=56;
+const launcherSize=44;
 const panelWidth=360;
 const panelHeight=560;
 

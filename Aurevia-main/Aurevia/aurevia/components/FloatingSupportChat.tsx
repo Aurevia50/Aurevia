@@ -4,7 +4,7 @@ import {FormEvent,useCallback,useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {usePathname} from 'next/navigation';
 import {useSession} from 'next-auth/react';
-import {LifeBuoy,MessageCircle,Minus,Move,Send,X} from 'lucide-react';
+import {Headset,LifeBuoy,Minus,Send,X} from 'lucide-react';
 import {clampSupportChatPosition,dockSupportChatPosition,nearestSupportChatSide,type SupportChatSide,type SupportChatViewport} from '@/lib/support-chat-position';
 
 type SupportMessage={id:string;authorType:string;body:string;createdAt:string};
@@ -14,7 +14,7 @@ type SavedPosition=Position&{side?:SupportChatSide};
 type DragState={pointerId:number;startX:number;startY:number;left:number;top:number};
 
 const positionKey='aurevia-support-chat-position';
-const launcherSize=56;
+const launcherSize=44;
 const seenMessageKey='aurevia-support-chat-seen';
 
 function supportChatViewport():SupportChatViewport{
@@ -225,7 +225,7 @@ export default function FloatingSupportChat(){
 		top:0,
 		transform:`translate3d(${dockedRight?0:position.left}px,${position.top}px,0)`,
 	}} aria-label="Chat support">
-		{!open?<button className="floating-support-launcher" type="button" aria-label={hasUnread?'Open chat support, new messages':'Open chat support'} title="Drag to move, click to open" onPointerDown={beginDrag} onClick={toggleOpen}><MessageCircle size={21}/><Move size={12} aria-hidden="true"/>{hasUnread&&<span className="floating-support-unread-dot" aria-label="Unread support message"/>}</button>:<section className="floating-support-panel" aria-label="Admin chat support">
+		{!open?<button className="floating-support-launcher" type="button" aria-label={hasUnread?'Open chat support, new messages':'Open chat support'} title="Drag to move, click to open" onPointerDown={beginDrag} onClick={toggleOpen}><Headset size={20} aria-hidden="true"/>{hasUnread&&<span className="floating-support-unread-dot" aria-label="Unread support message"/>}</button>:<section className="floating-support-panel" aria-label="Admin chat support">
 			<header className="floating-support-header" onPointerDown={beginDrag}>
 				<span className="floating-support-icon"><LifeBuoy size={17}/></span><div><b>Admin support</b><small>Private account conversation</small></div>
 				<button type="button" aria-label="Minimize chat support" onClick={closeChat}><Minus size={16}/></button><button type="button" aria-label="Close chat support" onClick={closeChat}><X size={16}/></button>

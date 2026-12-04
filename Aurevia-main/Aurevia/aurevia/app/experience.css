@@ -945,8 +945,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .nova-suggestions button:hover:not(:disabled){border-color:rgba(212,167,44,.5);background:rgba(212,167,44,.09);color:#f0e2bd}
 .nova-suggestions button:disabled{opacity:.55;cursor:default}
 .floating-support{position:fixed;left:0;top:0;z-index:120;width:min(360px,calc(100vw - 24px));font-family:inherit;will-change:transform}
-.floating-support:not(.is-open){width:56px}
-.floating-support-launcher{position:relative;display:grid;width:56px;height:56px;place-items:center;padding:0;border:1px solid rgba(212,175,55,.55);border-radius:50%;background:#0e1b14;color:var(--color-text-primary);box-shadow:0 12px 36px rgba(0,0,0,.38);touch-action:none;cursor:grab;z-index:19;transition:transform 150ms ease,box-shadow 150ms ease}
+.floating-support:not(.is-open){width:44px}
+.floating-support-launcher{position:relative;display:grid;width:44px;height:44px;place-items:center;padding:0;border:1px solid rgba(212,175,55,.55);border-radius:50%;background:#0e1b14;color:var(--color-text-primary);box-shadow:0 12px 36px rgba(0,0,0,.38);touch-action:none;cursor:grab;z-index:19;transition:transform 150ms ease,box-shadow 150ms ease}
 .floating-support-launcher:hover{transform:scale(1.04);box-shadow:0 14px 40px rgba(0,0,0,.45)}
 .floating-support-unread-dot,.admin-unread-dot{position:absolute;width:10px;height:10px;border:2px solid #fff;border-radius:50%;background:#dc3545;box-shadow:0 0 0 2px rgba(220,53,69,.15)}
 .floating-support-unread-dot{top:0;right:0;width:13px;height:13px;border-color:#0e1b14}
@@ -960,7 +960,6 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .client-stories-page-heading .client-story-verified-views{margin-top:10px}
 .floating-support-launcher:active,.floating-support-header:active{cursor:grabbing}
 .floating-support-launcher svg:first-child{color:color-mix(in srgb,var(--color-gold) 65%,white)}
-.floating-support-launcher svg:last-child{position:absolute;right:5px;bottom:5px;color:#8d9c90}
 .floating-support-panel{position:relative;z-index:19;display:flex;max-height:min(560px,calc(100dvh - 24px));flex-direction:column;overflow:hidden;border:1px solid rgba(212,175,55,.35);border-radius:8px;background:var(--color-ink);box-shadow:0 18px 56px rgba(0,0,0,.58);color:var(--color-text-primary)}
 .floating-support-header{display:flex;min-height:62px;flex:none;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid rgba(255,255,255,.09);background:#0e1b14;touch-action:none;cursor:grab}
 .floating-support-header>div{display:grid;min-width:0;flex:1;gap:3px}
@@ -2123,9 +2122,9 @@ aside.floating-support,
 }
 .floating-support-launcher,
 button.floating-support-launcher{
-  width:56px;
-  height:56px;
-  border-radius:18px;
+  width:44px;
+  height:44px;
+  border-radius:14px;
   border:1px solid rgba(212,167,44,.35);
   background:linear-gradient(155deg,#e7c75b 0%,#d4a72c 42%,#8f6a19 100%);
   color:#07100c;
