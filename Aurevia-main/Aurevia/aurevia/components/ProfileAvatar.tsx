@@ -11,9 +11,10 @@ export function notifyProfileAvatarUpdated(url:string){
 	window.dispatchEvent(new CustomEvent(profileAvatarUpdatedEvent,{detail:{url}}));
 }
 
-export default function ProfileAvatar({className='',size=40,alt=''}:{className?:string;size?:number;alt?:string}){
+export default function ProfileAvatar({className='',size=40,alt='',previewUrl}:{className?:string;size?:number;alt?:string;previewUrl?:string|null}){
 	const [url,setUrl]=useState('');
 	const {status}=useSession();
+	const displayUrl=previewUrl||url;
 
 	useEffect(()=>{
 		if(status!=='authenticated'){setUrl('');return}
@@ -42,6 +43,6 @@ export default function ProfileAvatar({className='',size=40,alt=''}:{className?:
 	},[status]);
 
 	return <span className={className} style={{display:'grid',placeItems:'center',boxSizing:'border-box',width:size,height:size,aspectRatio:'1 / 1',flexShrink:0,overflow:'hidden',borderRadius:'50%',clipPath:'circle(50%)'}} role={alt?'img':undefined} aria-label={alt||undefined} aria-hidden={alt?undefined:true}>
-		{url?<Image src={url} alt="" width={size} height={size} unoptimized className="profile-avatar-image" style={{width:'100%',height:'100%',borderRadius:'50%',objectFit:'cover',objectPosition:'center',clipPath:'circle(50%)'}} onError={()=>setUrl('')}/>:<UserRound size={Math.round(size*.54)} strokeWidth={1.7} className="profile-avatar-fallback-icon" aria-hidden="true"/>}
+		{displayUrl?<Image src={displayUrl} alt="" width={size} height={size} unoptimized className="profile-avatar-image" style={{width:'100%',height:'100%',borderRadius:'50%',objectFit:'cover',objectPosition:'center',clipPath:'circle(50%)'}} onError={()=>{if(!previewUrl)setUrl('')}}/>:<UserRound size={Math.round(size*.54)} strokeWidth={1.7} className="profile-avatar-fallback-icon" aria-hidden="true"/>}
 	</span>;
 }

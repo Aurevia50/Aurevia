@@ -78,6 +78,7 @@ export async function POST(request:Request){
 		newKey=avatarKey;
 		const previous=await db.user.findUnique({where:{id:user.id},select:{avatarKey:true}});
 		await uploadPrivateObject('avatar',user.id,avatarKey,normalizedBytes,'image/webp');
+		const signedUrl=await createPrivateSignedUrl('avatar',user.id,avatarKey);
 		await db.$transaction(async tx=>{
 			await tx.user.findUniqueOrThrow({where:{id:user.id},select:{id:true}});
 			const saved=await tx.user.updateMany({where:{id:user.id,avatarKey:previous?.avatarKey??null},data:{avatarKey}});
@@ -86,7 +87,7 @@ export async function POST(request:Request){
 			if(user.role==='USER')await createNotification(tx,{userId:user.id,type:NotificationType.SECURITY,title:'Profile photo updated',message:'Your profile photo was updated.',dedupeKey:`security:${user.id}:avatar:${avatarKey.split('/').at(-1)}`,actionUrl:'/settings'});
 		});
 		if(previous?.avatarKey)await deletePrivateObject('avatar',user.id,previous.avatarKey);
-		return NextResponse.json({ok:true},{status:201});
+		return NextResponse.json({ok:true,url:signedUrl},{status:201,headers:{'Cache-Control':'private, no-store'}});
 	}catch(error){
 		if(newKey&&ownerId)await deletePrivateObject('avatar',ownerId,newKey);
 		if(error instanceof Error&&error.message==='UNAUTHORIZED')return NextResponse.json({error:'Unauthorized'},{status:401});

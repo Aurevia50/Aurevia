@@ -46,6 +46,7 @@ describe('profile avatar upload',()=>{
 			auditLog:{create:mocks.auditCreate},
 		}));
 		mocks.createPrivateObjectKey.mockReturnValue('verified-user/avatar-key.webp');
+		mocks.createPrivateSignedUrl.mockResolvedValue('https://storage.example/avatar-preview');
 		mocks.uploadPrivateObject.mockResolvedValue(undefined);
 	});
 
@@ -83,6 +84,8 @@ describe('profile avatar upload',()=>{
 		const response=await POST(new Request('https://aurevia.test/api/profile/avatar',{method:'POST',body:form}));
 
 		expect(response.status).toBe(201);
+		expect(await response.json()).toMatchObject({ok:true,url:'https://storage.example/avatar-preview'});
+		expect(mocks.createPrivateSignedUrl).toHaveBeenCalledWith('avatar','verified-user','verified-user/avatar-key.webp');
 		expect(mocks.uploadPrivateObject).toHaveBeenCalledWith('avatar','verified-user','verified-user/avatar-key.webp',expect.any(Buffer),'image/webp');
 		expect(await sharp(mocks.uploadPrivateObject.mock.calls[0][3]).metadata()).toMatchObject({format:'webp',width:1,height:1});
 		expect(mocks.updateMany).toHaveBeenCalledWith({where:{id:'verified-user',avatarKey:null},data:{avatarKey:'verified-user/avatar-key.webp'}});
@@ -100,6 +103,7 @@ describe('profile avatar upload',()=>{
 		const response=await POST(new Request('https://aurevia.test/api/profile/avatar',{method:'POST',body:form}));
 
 		expect(response.status).toBe(201);
+		expect(await response.json()).toMatchObject({ok:true,url:'https://storage.example/avatar-preview'});
 		expect(mocks.uploadPrivateObject).toHaveBeenCalledWith('avatar','admin-1','admin-1/new-avatar.webp',expect.any(Buffer),'image/webp');
 		expect(mocks.updateMany).toHaveBeenCalledWith({where:{id:'admin-1',avatarKey:'admin-1/previous-avatar.webp'},data:{avatarKey:'admin-1/new-avatar.webp'}});
 		expect(mocks.deletePrivateObject).toHaveBeenCalledWith('avatar','admin-1','admin-1/previous-avatar.webp');

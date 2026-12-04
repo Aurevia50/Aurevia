@@ -3328,9 +3328,16 @@ test('completed personal details remain read-only during the 60-day lock window'
 		await expect(avatarInput).toBeEnabled();
 		await avatarInput.setInputFiles({name:'avatar.png',mimeType:'image/png',buffer:PNG.sync.write(new PNG({width:1,height:1}))});
 		await expect(page.getByRole('button',{name:'Upload photo'})).toBeEnabled();
+		const previewAvatar=page.locator('.profile-avatar img');
+		await expect(previewAvatar).toBeVisible();
+		await expect(previewAvatar).toHaveAttribute('src',/^blob:/);
+		await expect(page.getByRole('status').filter({hasText:'Preview selected photo'})).toBeVisible();
 		await page.getByRole('button',{name:'Upload photo'}).click();
 		const uploadedAvatar=page.locator('.profile-avatar img');
 		await expect(uploadedAvatar).toBeVisible();
+		await expect(uploadedAvatar).not.toHaveAttribute('src',/^blob:/);
+		await page.reload();
+		await expect(page.locator('.profile-avatar img')).toBeVisible();
 		await expect.poll(()=>uploadedAvatar.evaluate(image=>{
 			const style=getComputedStyle(image);
 			return {borderRadius:style.borderRadius,clipPath:style.clipPath,objectFit:style.objectFit};
