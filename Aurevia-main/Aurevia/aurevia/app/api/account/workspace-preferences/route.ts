@@ -8,7 +8,6 @@ import {isAllowedMutationOrigin} from '@/lib/request-security';
 const dashboardWidgets=['portfolio','market','watchlist','activity','orders','news'] as const;
 const tradingLayouts=['standard','chart-focus','compact'] as const;
 const watchlistSortModes=['custom','symbol','change','price'] as const;
-
 const syncedSchema=z.object({
 	timeframe:z.enum(['1m','5m','15m','30m','1h','4h','1d','1w']).optional(),
 	selectedMarket:z.string().trim().min(1).max(128).optional(),
@@ -19,6 +18,29 @@ const syncedSchema=z.object({
 		sortMode:z.enum(watchlistSortModes),
 	}).strict().optional(),
 	dashboardArrangement:z.array(z.enum(dashboardWidgets)).max(dashboardWidgets.length).optional(),
+	appearancePreferences:z.object({
+		accent:z.enum(['violet','rose','blue','green','amber','forest']),
+		textSize:z.enum(['sm','default','lg','xl']),
+		uiStyle:z.enum(['rounded','soft','crisp']),
+	}).strict().optional(),
+	notificationSoundSettings:z.object({
+		enabled:z.boolean(),
+		volume:z.number().min(0).max(1),
+		categories:z.object({
+			newNotification:z.boolean(),
+			orderSubmitted:z.boolean(),
+			orderFilled:z.boolean(),
+			orderRejected:z.boolean(),
+			depositApproved:z.boolean(),
+			depositRejected:z.boolean(),
+			withdrawalApproved:z.boolean(),
+			withdrawalRejected:z.boolean(),
+			withdrawalCompleted:z.boolean(),
+			adminMessage:z.boolean(),
+			priceAlert:z.boolean(),
+			securityImportant:z.boolean(),
+		}).strict(),
+	}).strict().optional(),
 }).strict();
 const stateSchema=z.object({
 	revision:z.number().int().min(0).optional(),
@@ -40,6 +62,8 @@ function normalizeState(value:z.infer<typeof stateSchema>) {
 			...(value.synced.tradingLayout?{tradingLayout:value.synced.tradingLayout}:{}),
 			...(value.synced.watchlistPreferences?{watchlistPreferences:value.synced.watchlistPreferences}:{}),
 			...(arrangement?{dashboardArrangement:arrangement}:{}),
+			...(value.synced.appearancePreferences?{appearancePreferences:value.synced.appearancePreferences}:{}),
+			...(value.synced.notificationSoundSettings?{notificationSoundSettings:value.synced.notificationSoundSettings}:{}),
 		},
 	};
 }

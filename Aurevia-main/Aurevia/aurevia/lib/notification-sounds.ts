@@ -98,6 +98,14 @@ export function getNotificationSoundSettings(userId:string):NotificationSoundSet
 	}
 }
 
+export function hasNotificationSoundSettings(userId:string){
+	try{return window.localStorage.getItem(settingsKey(userId))!==null}
+	catch(error){
+		console.warn('Unable to check notification sound preferences',error instanceof Error?error.name:'UnknownError');
+		return false;
+	}
+}
+
 export function saveNotificationSoundSettings(userId:string,settings:NotificationSoundSettings){
 	const normalized=normalizeNotificationSoundSettings(settings);
 	try{

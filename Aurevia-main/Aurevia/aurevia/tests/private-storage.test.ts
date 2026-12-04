@@ -10,6 +10,7 @@ const serviceRoleJwt=`header.${Buffer.from(JSON.stringify({role:'service_role'})
 
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals()});
 beforeEach(()=>{
+	vi.stubEnv('SUPABASE_URL','');
 	vi.stubEnv('SUPABASE_SECRET_KEY','');
 	vi.stubEnv('KYC_SUPABASE_SECRET_KEY','');
 });
