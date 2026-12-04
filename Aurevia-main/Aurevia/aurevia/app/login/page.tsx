@@ -26,6 +26,7 @@ export default function Login(){
 	const [registered,setRegistered]=useState(false);
 	const [loginSuccess,setLoginSuccess]=useState(false);
 	const [callbackUrl,setCallbackUrl]=useState('/dashboard');
+	const [callbackUrlReady,setCallbackUrlReady]=useState(false);
 	const [busy,setBusy]=useState(false);
 	const submissionInProgress=useRef(false);
 	const {data:session,status}=useSession();
@@ -71,13 +72,14 @@ export default function Login(){
 		})();
 		setRegistered(query.get('registered')==='1');
 		setCallbackUrl(safeInternalPath(query.get('callbackUrl')||'/dashboard','/dashboard',window.location.origin));
+		setCallbackUrlReady(true);
 		return()=>{active=false};
 	},[]);
 
 	useEffect(()=>{
-		if(status!=='authenticated'||!session?.user?.id)return;
+		if(!callbackUrlReady||status!=='authenticated'||!session?.user?.id)return;
 		router.replace(session.user.role==='ADMIN'?'/admin':callbackUrl);
-	},[callbackUrl,router,session?.user?.id,session?.user?.role,status]);
+	},[callbackUrl,callbackUrlReady,router,session?.user?.id,session?.user?.role,status]);
 
 	async function submit(event:FormEvent<HTMLFormElement>){
 		event.preventDefault();if(submissionInProgress.current)return;submissionInProgress.current=true;setBusy(true);setError('');setLoginSuccess(false);

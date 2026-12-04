@@ -846,12 +846,16 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .security-recovery-codes li{padding:7px;border:1px solid rgba(255,255,255,.08);border-radius:7px;background:rgba(0,0,0,.19);text-align:center}
 .security-recovery-codes code{color:#fff2c0;font-size:12px;font-weight:650;letter-spacing:.06em}
 .security-current-badge{display:inline-flex;margin-left:8px;padding:2px 6px;border:1px solid rgba(218,180,99,.26);border-radius:20px;color:#e8cf84;font-size:8px;letter-spacing:.06em;vertical-align:1px}
+.security-center-session-header-actions{display:flex;align-items:center;gap:8px}
+.security-center-session-toggle{display:inline-flex;min-height:34px;align-items:center;gap:6px;padding:0 10px;color:#d9d4c6;font-size:10px}
 .security-session-list{display:grid;gap:0;margin:13px 0 0;padding:0;list-style:none}
 .security-session-list>li{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid rgba(255,255,255,.07)}
 .security-session-list>li>div:first-child{display:grid;min-width:0;gap:4px}
 .security-session-list b{overflow-wrap:anywhere;color:#e7ece5;font-size:11px;font-weight:600}
 .security-session-list small{color:#98a39a;font-size:10px}
 .security-session-actions{flex:none}
+.security-session-pagination{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:8px;color:#a6b0a7;font-size:10px}
+.security-session-pagination .icon-action{min-width:32px;min-height:32px}
 .security-center-session-buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .security-center-session-buttons .btn{display:inline-flex;min-height:38px;align-items:center;gap:7px;font-size:10px}
 .security-center-empty{margin:13px 0 0;color:#a3afa5;font-size:11px}
@@ -865,7 +869,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 	.security-center-card{padding:13px}
 	.security-center-row{grid-template-columns:36px minmax(0,1fr);gap:9px}
 	.security-center-icon,.security-center-session-icon{width:34px;height:34px}
-	.security-center-row>.status-pill,.security-center-row>.icon-action{grid-column:2;justify-self:start}
+	.security-center-row>.status-pill,.security-center-row>.icon-action,.security-center-row>.security-center-session-header-actions{grid-column:2;justify-self:start}
 	.security-center-form,.security-center-action,.security-center-unavailable,.security-recovery-codes{margin-left:0}
 	.security-center-session-buttons{display:grid;grid-template-columns:1fr}
 	.security-recovery-codes ul{grid-template-columns:1fr 1fr}
@@ -1551,6 +1555,9 @@ html[data-theme="light"] .admin-tier-account-footnote{color:#617064}
 .investment-request-row>div,.portfolio-position-list>article>div,.admin-opportunity-list>article>div{display:grid;min-width:0;gap:5px}
 .investment-request-row b,.portfolio-position-list b,.admin-opportunity-list b{color:var(--theme-text);font-size:12px;overflow-wrap:anywhere}
 .investment-request-row span,.portfolio-position-list span,.admin-opportunity-list span,.investment-request-row small,.admin-opportunity-list small{color:var(--theme-text-secondary);font-size:10px;overflow-wrap:anywhere}
+.investment-reinvest-button{display:inline-flex;width:max-content;max-width:100%;min-height:28px;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--theme-border);border-radius:999px;background:var(--theme-accent-soft);color:var(--theme-accent);font-size:10px;line-height:1.2;white-space:nowrap}
+.investment-reinvest-button:hover:not(:disabled){border-color:var(--theme-accent);color:var(--theme-accent-hover)}
+.investment-reinvest-button:disabled{cursor:not-allowed;opacity:.5}
 .investment-activity-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0;padding:12px 0;border-block:1px solid var(--color-border)}
 .investment-activity-summary>div{display:grid;min-width:0;gap:4px}
 .investment-activity-summary b{color:var(--theme-text);font-size:17px;font-variant-numeric:tabular-nums}

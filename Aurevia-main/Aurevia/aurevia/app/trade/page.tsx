@@ -221,6 +221,7 @@ export default function Trade() {
     setMarketOwnerUserId('');
     setSelected("");
     setMessage(null);
+    let marketRefreshInFlight=true;
     const marketPromise=fetch("/api/market",{cache:"no-store"})
       .then(response=>loadTradingMarkets(activeMode||"DEMO",response))
       .then(market=>{
@@ -232,6 +233,9 @@ export default function Trade() {
       })
       .catch(()=>{
         if(active)setMessage({text:activeMode==="REAL"?"Market quotes could not load. Refresh to try again.":"Trading data could not load. Refresh to retry.",kind:'error'});
+      })
+      .finally(()=>{
+        marketRefreshInFlight=false;
       });
     const load = async () => {
       try {
@@ -286,7 +290,8 @@ export default function Trade() {
     };
     void load();
     const refreshPrices=async()=>{
-      if(!activeMode)return;
+      if(!activeMode||marketRefreshInFlight)return;
+      marketRefreshInFlight=true;
       try{
         const market=await loadTradingMarkets(activeMode);
         if(!active)return;
@@ -300,6 +305,8 @@ export default function Trade() {
         if(active&&activeMode==="REAL"){
           setMessage({text:"Market quotes could not refresh. Try again.",kind:'error'});
         }
+      }finally{
+        marketRefreshInFlight=false;
       }
     };
     const timer=window.setInterval(()=>void refreshPrices(),3_000);
@@ -312,7 +319,7 @@ export default function Trade() {
     if(accountMode!=="REAL"&&accountMode!=="DEMO"){
       return;
     }
-    const socket:Socket=io({path:"/socket.io",transports:["websocket"],autoConnect:true,reconnection:true,reconnectionDelay:700});
+    const socket:Socket=io({path:"/socket.io",autoConnect:true,reconnection:true,reconnectionDelay:700});
     const onMarketUpdate=(updates:MarketUpdate[])=>{
       setItems(current=>current.map(item=>{
         const update=updates.find(entry=>
@@ -353,7 +360,6 @@ export default function Trade() {
   }, [selected,accountMode]);
   const cur = items.find((i) => i.id === selected);
   const chartAssetId=cur?.assetId||getMarketAssetForTradingSymbol(cur?.symbol||'')?.id;
-  const demoMark=chartAssetId?undefined:cur?.price;
   const demoProviderQuote=demoChartQuote?.asset.id===chartAssetId?demoChartQuote:undefined;
   function selectInstrument(instrument:I){
     setSelected(instrument.id);
@@ -389,7 +395,10 @@ export default function Trade() {
     setSavedHistoryAnalysis(null);
     setSavedHistoryAnalysisError("");
     providerHistoryLoaded.current=false;
+    let historyLoadInFlight=false;
     const loadHistory=async()=>{
+      if(historyLoadInFlight)return;
+      historyLoadInFlight=true;
       setChartLoading(true);
       setChartError("");
       const interval=TIMEFRAMES.find(item=>item.id===chartTimeframe)?.interval||"1m";
@@ -448,12 +457,15 @@ export default function Trade() {
             setChartError("");
           }else setChartError(error instanceof Error?error.message:"Market chart data is unavailable.");
         }
-      }finally{if(active)setChartLoading(false);}
+      }finally{
+        historyLoadInFlight=false;
+        if(active)setChartLoading(false);
+      }
     };
     void loadHistory();
     const timer=window.setInterval(()=>void loadHistory(),chartTimeframe==="1m"||chartTimeframe==="5m"?15_000:60_000);
     return()=>{active=false;window.clearInterval(timer);};
-  },[accountMode,chartAssetId,chartTimeframe,selected,demoMark]);
+  },[accountMode,chartAssetId,chartTimeframe,selected]);
   useEffect(()=>{
     if(accountMode!=="DEMO"||!chartAssetId){setDemoChartQuote(undefined);return}
     let active=true;
@@ -602,15 +614,23 @@ export default function Trade() {
     setMessage({text:`Order ${String(result.status||'submitted').replaceAll('_',' ').toLowerCase()}.`,kind:isFailedOrder(result)?'error':'success'});
     setOrders(current=>[result,...current]);
     try{
-      const [positionResponse,portfolioResponse,currencyWalletResponse]=await Promise.all([fetch("/api/positions"),fetch("/api/portfolio"),fetch("/api/wallet",{cache:"no-store"})]);
-      if(positionResponse.ok)setPositions((await positionResponse.json()).map((position:PositionResponse)=>({...position,quantity:Number(position.quantity),entryPrice:Number(position.entryPrice),margin:Number(position.margin),instrument:{...position.instrument,price:Number(position.instrument.price)}})));
-      if(portfolioResponse.ok){
-        const wallet=await portfolioResponse.json() as PortfolioResponse;
-        setAvailableBalance(Number(wallet.cashBalance));
-      }
-      if(currencyWalletResponse.ok)setWalletBalances((await currencyWalletResponse.json() as WalletResponse).balances||[]);
+      const [positionResponse,portfolioResponse,currencyWalletResponse]=await Promise.all([
+        fetch("/api/positions"),
+        fetch("/api/portfolio"),
+        fetch("/api/wallet",{cache:"no-store"}),
+      ]);
+      if(!positionResponse.ok||!portfolioResponse.ok||!currencyWalletResponse.ok)throw new Error("Unable to refresh trading balances.");
+      const [positionData,portfolioData,currencyWalletData]=await Promise.all([
+        positionResponse.json() as Promise<PositionResponse[]>,
+        portfolioResponse.json() as Promise<PortfolioResponse>,
+        currencyWalletResponse.json() as Promise<WalletResponse>,
+      ]);
+      if(currencyWalletData.accountMode!==accountMode)throw new Error("Trading account mode changed during refresh.");
+      setPositions(positionData.map(position=>({...position,quantity:Number(position.quantity),entryPrice:Number(position.entryPrice),margin:Number(position.margin),instrument:{...position.instrument,price:Number(position.instrument.price)}})));
+      setAvailableBalance(Number(portfolioData.cashBalance));
+      setWalletBalances(currencyWalletData.balances||[]);
     }catch{
-      setMessage({text:"The order was accepted, but account balances could not be refreshed. Refresh the page before placing another order.",kind:'info'});
+      setMessage({text:"The order was accepted. Existing wallet and position data remain visible, but could not be refreshed; retry before placing another order.",kind:'info'});
     }
     setPlacing(false);
   }

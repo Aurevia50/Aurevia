@@ -1,6 +1,7 @@
 'use client';
 
 import {FormEvent,useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import Link from 'next/link';
 import {useSession} from 'next-auth/react';
 import {ArrowUpRight,RefreshCw,ShieldCheck} from 'lucide-react';
 import Nav from '@/components/Nav';
@@ -15,11 +16,12 @@ type Opportunity={id:string;title:string;category:string;description:string;asse
 type Request={id:string;opportunityId:string;accountMode:'DEMO'|'REAL';amount:string;status:string;requestedAt:string;activatedAt:string|null;maturesAt:string|null;settlementReference:string|null;simulatedPayout:string|null;displayTargetPayout:string|null;durationDays:number;opportunity:{title:string;category:string;riskLevel:string;targetReturnPercent:string|null;durationDays:number}};
 type Payload={accountMode:'DEMO'|'REAL';availableBalance:string;startingBalance:string;opportunities:Opportunity[];requests:Request[]};
 
+const expiredSessionMessage='Your sign-in session has expired. Sign in again to continue.';
 function statusText(value:string){return value.replaceAll('_',' ');}
 function dateText(value:string|null,notSet:string){return value?new Date(value).toLocaleDateString():notSet;}
 
 export default function InvestmentExperience(){
- const {data:session,status:sessionStatus}=useSession();
+ const {data:session,status:sessionStatus,update:refreshSession}=useSession();
  const {translate}=useLocale();
  const {formatUsd:formatDisplayUsd}=useDisplayCurrency();
  const amount=(value:string|number|null|undefined,notSet:string)=>value===null||value===undefined?notSet:formatDisplayUsd(value);
@@ -41,13 +43,21 @@ export default function InvestmentExperience(){
   const requestId=++latestRequest.current;
   if(showLoading)setLoading(true);
   try{
-   const response=await fetch('/api/investments',{cache:'no-store'});
+   const fetchInvestments=()=>fetch('/api/investments',{cache:'no-store'});
+   let response=await fetchInvestments();
+   if(response.status===401){
+    let refreshedSession;
+    try{refreshedSession=await refreshSession();}catch{throw new Error(expiredSessionMessage);}
+    if(!refreshedSession?.user?.id)throw new Error(expiredSessionMessage);
+    response=await fetchInvestments();
+   }
+   if(response.status===401)throw new Error(expiredSessionMessage);
    const result=await response.json();
    if(!response.ok)throw new Error(result.error||translate('unableToLoadInvestments'));
    if(requestId===latestRequest.current){setData(result);setError('');}
-  }catch(exception){if(requestId===latestRequest.current)setError(exception instanceof Error?exception.message:translate('unableToLoadInvestments'));}
+  }catch(exception){if(requestId===latestRequest.current){if(exception instanceof Error&&exception.message===expiredSessionMessage)setData(null);setError(exception instanceof Error?exception.message:translate('unableToLoadInvestments'));}}
   finally{if(requestId===latestRequest.current)setLoading(false);}
- },[translate]);
+ },[refreshSession,translate]);
  const categories=useMemo(()=>[...new Set(data?.opportunities.map(item=>item.category)||[])].sort(),[data?.opportunities]);
  const visibleOpportunities=useMemo(()=>{
   const query=search.trim().toLowerCase();
@@ -122,7 +132,7 @@ export default function InvestmentExperience(){
  return <><Nav/><main className="account-page investment-page">
   <header className="account-heading investment-page-heading"><div><span className="account-kicker">{translate('investmentsKicker')}</span><h1>{translate('investmentsTitle')}</h1></div><span className={`status-pill ${data?.accountMode==='REAL'?'mode-real':'mode-demo'}`}>{data?translate('portfolioAccount',{mode:data.accountMode}):translate('investmentLoadingAccount')}</span></header>
   {data&&<div className="investment-disclosure-banner" role="note"><ShieldCheck size={16} aria-hidden="true"/><span>Internal allocations only. Funds are reserved until settlement; modeled returns are not guaranteed.</span></div>}
-  {notice&&<p className="mb-3 text-sm text-profit" role="status">{notice}</p>}{error&&<div className="account-callout mb-3" role="alert"><span>{error}</span><button type="button" className="text-link" onClick={()=>void load(true)}><RefreshCw size={14}/> Retry</button></div>}
+  {notice&&<p className="mb-3 text-sm text-profit" role="status">{notice}</p>}{error&&<div className="account-callout mb-3" role="alert"><span>{error}</span>{error===expiredSessionMessage?<Link className="text-link" href="/login?callbackUrl=%2Finvestments">Sign in</Link>:<button type="button" className="text-link" onClick={()=>void load(true)}><RefreshCw size={14}/> Retry</button>}</div>}
   {data&&<section className="investment-overview-grid" aria-label="Investment account overview">
    <article><span>Available cash</span><b>{formatDisplayUsd(data.availableBalance)}</b></article>
    <article><span>Allocated</span><b>{formatDisplayUsd(allocatedAmount)}</b></article>
@@ -150,7 +160,7 @@ export default function InvestmentExperience(){
     {data?.requests.length?<>
      <div className="investment-activity-summary" aria-label="Investment activity counts"><div><b>{data.requests.length}</b><span>Total requests</span></div><div><b>{activeRequestCount}</b><span>Active or scheduled</span></div><div><b>{reviewRequestCount}</b><span>Awaiting review</span></div><div><b>{settledRequestCount}</b><span>Settled</span></div></div>
      <div className="investment-activity-filters"><label className="account-label">Search activity<input className="input" type="search" value={activitySearch} onChange={event=>setActivitySearch(event.target.value)} placeholder="Name, category or status"/></label><label className="account-label">Status<select className="input" value={activityStatus} onChange={event=>setActivityStatus(event.target.value as InvestmentActivityStatus)}>{(['ALL','PENDING_APPROVAL','APPROVED','ACTIVE','PAUSED','COMPLETED','REJECTED','CANCELLED','SETTLED'] as const).map(status=><option key={status} value={status}>{status==='ALL'?'All statuses':statusText(status)}</option>)}</select></label><label className="account-label">Sort by<select className="input" value={activitySort} onChange={event=>setActivitySort(event.target.value as InvestmentActivitySort)}><option value="NEWEST">Newest first</option><option value="OLDEST">Oldest first</option><option value="AMOUNT">Largest amount</option></select></label></div>
-     {visibleRequests.length?<div className="investment-request-list">{visibleRequests.map(item=><article className="investment-request-row" key={item.id}><div><b>{item.opportunity.title}</b><span>{item.opportunity.category} · {amount(item.amount,translate('investmentNotSet'))} · {item.accountMode}</span><small>{translate('investmentRequestStatus',{date:new Date(item.requestedAt).toLocaleString(),maturity:item.maturesAt?translate('maturityStatus',{date:new Date(item.maturesAt).toLocaleDateString()}):''})}</small>{item.simulatedPayout!==null&&<small>Payout: {amount(item.simulatedPayout,translate('investmentNotSet'))}.</small>}{item.settlementReference&&<small>{translate('referenceRecorded',{reference:item.settlementReference})}{item.accountMode==='REAL'?translate('notIndependentlyVerified'):''}</small>}{(item.status==='SETTLED'||item.status==='COMPLETED')&&<InvestmentCompletionCard investment={{...item,title:item.opportunity.title}}/>}{item.status==='SETTLED'&&<button type="button" className="text-link mt-2" onClick={()=>reinvestPrincipal(item)} disabled={!data.opportunities.some(opportunity=>opportunity.id===item.opportunityId)}>Reinvest settled payout</button>}</div><span className={`status-pill ${item.accountMode==='DEMO'?'mode-demo':'mode-real'}`}>{statusText(item.status)}</span></article>)}</div>:<p className="account-empty" role="status">No investment activity matches these filters.</p>}
+     {visibleRequests.length?<div className="investment-request-list">{visibleRequests.map(item=><article className="investment-request-row" key={item.id}><div><b>{item.opportunity.title}</b><span>{item.opportunity.category} · {amount(item.amount,translate('investmentNotSet'))} · {item.accountMode}</span><small>{translate('investmentRequestStatus',{date:new Date(item.requestedAt).toLocaleString(),maturity:item.maturesAt?translate('maturityStatus',{date:new Date(item.maturesAt).toLocaleDateString()}):''})}</small>{item.simulatedPayout!==null&&<small>Payout: {amount(item.simulatedPayout,translate('investmentNotSet'))}.</small>}{item.settlementReference&&<small>{translate('referenceRecorded',{reference:item.settlementReference})}{item.accountMode==='REAL'?translate('notIndependentlyVerified'):''}</small>}{(item.status==='SETTLED'||item.status==='COMPLETED')&&<InvestmentCompletionCard investment={{...item,title:item.opportunity.title}}/>}{item.status==='SETTLED'&&<button type="button" className="investment-reinvest-button mt-2" title="Reinvest settled payout" aria-label="Reinvest settled payout" onClick={()=>reinvestPrincipal(item)} disabled={!data.opportunities.some(opportunity=>opportunity.id===item.opportunityId)}><ArrowUpRight size={13} aria-hidden="true"/> Reinvest</button>}</div><span className={`status-pill ${item.accountMode==='DEMO'?'mode-demo':'mode-real'}`}>{statusText(item.status)}</span></article>)}</div>:<p className="account-empty" role="status">No investment activity matches these filters.</p>}
     </>:data&&<p className="account-empty">{translate('noInvestmentRequests')}</p>}
   </section>
  </main></>;

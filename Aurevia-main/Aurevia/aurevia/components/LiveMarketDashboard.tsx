@@ -145,7 +145,7 @@ function LiveMarketDashboardContent(){
     };
   },[sidebarOpen]);
   useEffect(()=>{
-    const socket:Socket = io({path:'/socket.io',transports:['websocket'],autoConnect:true,reconnection:true,reconnectionDelay:700});
+    const socket:Socket = io({path:'/socket.io',autoConnect:true,reconnection:true,reconnectionDelay:700});
     const onMarketUpdate=(updates:Array<{symbol:string;price:number;change:number;changePercent:number;changeKnown?:boolean;source:string;dataMode:'SIMULATED'|'LIVE';lastUpdatedAt:string}>)=>{
       setStreamUpdates(current=>{
         const next={...current};

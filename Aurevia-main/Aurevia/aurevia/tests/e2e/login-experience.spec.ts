@@ -33,34 +33,97 @@ test('sign-in experience remains responsive and exposes the existing account con
 	await expect(page).toHaveURL('/');
 });
 
-test('successful sign-in submits once and navigates to the dashboard once',async({page})=>{
+test('successful sign-in submits once and navigates to its callback destination once',async({page})=>{
 	const userEmail=process.env.AUREVIA_E2E_USER_EMAIL;
 	const userPassword=process.env.AUREVIA_E2E_USER_PASSWORD;
 	if(!userEmail||!userPassword)throw new Error('The isolated E2E user fixture is unavailable.');
 
 	let credentialSubmissions=0;
 	let sessionLookups=0;
-	const dashboardNavigations:string[]=[];
+	const destinationNavigations:string[]=[];
 	page.on('request',request=>{
 		const url=new URL(request.url());
 		if(request.method()==='POST'&&url.pathname.endsWith('/api/auth/callback/credentials'))credentialSubmissions++;
 		if(url.pathname.endsWith('/api/auth/session'))sessionLookups++;
 	});
 	page.on('framenavigated',frame=>{
-		if(frame===page.mainFrame()&&new URL(frame.url()).pathname==='/dashboard')dashboardNavigations.push(frame.url());
+		if(frame===page.mainFrame()&&new URL(frame.url()).pathname==='/markets')destinationNavigations.push(frame.url());
 	});
 
-	await page.goto('/login');
+	await page.goto('/login?callbackUrl=%2Fmarkets');
 	const sessionLookupsBeforeSubmit=sessionLookups;
 	await page.getByLabel('Email address').fill(userEmail);
 	await page.getByLabel('Password',{exact:true}).fill(userPassword);
 	await page.getByRole('button',{name:'Sign in'}).click();
-	await expect(page).toHaveURL(/\/dashboard(?:[/?#]|$)/);
+	await expect(page).toHaveURL(/\/markets(?:[/?#]|$)/);
 	await expect.poll(()=>credentialSubmissions).toBe(1);
 	await expect.poll(()=>sessionLookups).toBe(sessionLookupsBeforeSubmit+1);
 	await page.waitForTimeout(1100);
 
-	expect(dashboardNavigations).toHaveLength(1);
+	expect(destinationNavigations).toHaveLength(1);
+	expect(page.url()).not.toContain('/dashboard');
 	expect(credentialSubmissions).toBe(1);
 	expect(sessionLookups).toBe(sessionLookupsBeforeSubmit+1);
+});
+
+test('authenticated trade page survives refresh without browser URL errors',async({page})=>{
+	const userEmail=process.env.AUREVIA_E2E_USER_EMAIL;
+	const userPassword=process.env.AUREVIA_E2E_USER_PASSWORD;
+	if(!userEmail||!userPassword)throw new Error('The isolated E2E user fixture is unavailable.');
+
+	const pageErrors:string[]=[];
+	page.on('pageerror',error=>pageErrors.push(error.message));
+	await page.goto('/login');
+	await page.getByLabel('Email address').fill(userEmail);
+	await page.getByLabel('Password',{exact:true}).fill(userPassword);
+	await page.getByRole('button',{name:'Sign in'}).click();
+	await expect(page).toHaveURL(/\/dashboard(?:[/?#]|$)/);
+	await page.goto('/trade');
+	await expect(page.locator('.live-chart-toolbar')).toBeVisible();
+	await page.reload();
+	await expect(page).not.toHaveURL(/\/login(?:[/?#]|$)/);
+	await expect(page.locator('.live-chart-toolbar')).toBeVisible();
+	expect(pageErrors.filter(message=>message.toLowerCase().includes('string did not match the expected pattern'))).toEqual([]);
+});
+
+test('active sessions can be hidden and shown four at a time',async({page})=>{
+	const userEmail=process.env.AUREVIA_E2E_USER_EMAIL;
+	const userPassword=process.env.AUREVIA_E2E_USER_PASSWORD;
+	if(!userEmail||!userPassword)throw new Error('The isolated E2E user fixture is unavailable.');
+
+	await page.goto('/login');
+	await page.getByLabel('Email address').fill(userEmail);
+	await page.getByLabel('Password',{exact:true}).fill(userPassword);
+	await page.getByRole('button',{name:'Sign in'}).click();
+	await expect(page).toHaveURL(/\/dashboard(?:[/?#]|$)/);
+
+	const timestamp=new Date().toISOString();
+	await page.route('**/api/security/sessions',async route=>{
+		if(route.request().method()!=='GET')return route.continue();
+		await route.fulfill({json:{deviceAssociationAvailable:true,sessions:Array.from({length:9},(_,index)=>({
+			id:`session-${index+1}`,
+			deviceLabel:`Test device ${index+1}`,
+			createdAt:timestamp,
+			lastActivityAt:timestamp,
+			expiresAt:timestamp,
+			current:index===0,
+			deviceAssociated:true,
+		}))}});
+	});
+
+	await page.goto('/settings#security');
+	const sessionToggle=page.getByRole('button',{name:'Show active sessions'});
+	await expect(sessionToggle).toBeVisible();
+	await expect(sessionToggle).toHaveAttribute('aria-expanded','false');
+	await expect(page.locator('.security-session-list')).toHaveCount(0);
+	await sessionToggle.click();
+	const rows=page.locator('.security-session-list > li');
+	await expect(rows).toHaveCount(4);
+	await expect(page.getByText('Page 1 of 3')).toBeVisible();
+	await page.getByRole('button',{name:'Next sessions'}).click();
+	await expect(rows).toHaveCount(4);
+	await expect(rows.first()).toContainText('Test device 5');
+	await expect(page.getByText('Page 2 of 3')).toBeVisible();
+	await page.getByRole('button',{name:'Hide active sessions'}).click();
+	await expect(page.locator('.security-session-list')).toHaveCount(0);
 });

@@ -4,7 +4,7 @@ import {FormEvent,useCallback,useEffect,useState} from 'react';
 import {signOut,useSession} from 'next-auth/react';
 import Image from 'next/image';
 import {startRegistration} from '@simplewebauthn/browser';
-import {Eye,EyeOff,KeyRound,LogOut,RefreshCw,ShieldCheck,Trash2} from 'lucide-react';
+import {ChevronLeft,ChevronRight,Eye,EyeOff,KeyRound,LogOut,RefreshCw,ShieldCheck,Trash2} from 'lucide-react';
 import {removeCurrentBrowserPushSubscription} from '@/lib/push-browser';
 
 type SecuritySession={id:string;deviceLabel:string|null;createdAt:string;lastActivityAt:string;expiresAt:string;current:boolean;deviceAssociated:boolean};
@@ -81,6 +81,8 @@ export default function SecurityCenter({email,twoFactorEnabled:initialTwoFactorE
 	const {update}=useSession();
 	const [twoFactorEnabled,setTwoFactorEnabled]=useState(initialTwoFactorEnabled);
 	const [sessions,setSessions]=useState<SecuritySession[]>([]);
+	const [sessionsVisible,setSessionsVisible]=useState(false);
+	const [sessionPage,setSessionPage]=useState(1);
 	const [deviceAssociationAvailable,setDeviceAssociationAvailable]=useState(true);
 	const [loadingSessions,setLoadingSessions]=useState(true);
 	const [busy,setBusy]=useState(false);
@@ -240,7 +242,11 @@ export default function SecurityCenter({email,twoFactorEnabled:initialTwoFactorE
 
 	const passwordStrength=strength(newPassword);
 	const activeCount=sessions.length;
+	const sessionPageCount=Math.max(1,Math.ceil(activeCount/4));
+	const displayedSessions=sessions.slice((sessionPage-1)*4,sessionPage*4);
 	const needsSessionConfirmation=sessionAction?.action==='logout-all'||sessionAction?.action==='logout-others';
+
+	useEffect(()=>{setSessionPage(page=>Math.min(page,sessionPageCount));},[sessionPageCount]);
 
 	return <section className="account-panel card p-5 security-center" aria-labelledby="security-center-title">
 		<div className="account-panel-title"><div><h2 id="security-center-title">Financial Account Security Center</h2></div><ShieldCheck size={18} className="gold" aria-hidden="true"/></div>
@@ -290,9 +296,36 @@ export default function SecurityCenter({email,twoFactorEnabled:initialTwoFactorE
 		</article>
 
 		<article className="security-center-card">
-			<div className="security-center-row"><span className="security-center-session-icon"><KeyRound size={17}/></span><div className="security-center-copy"><b>Current Server Session</b><p>{activeCount} active {activeCount===1?'session':'sessions'} · Session identifiers are not displayed.</p></div><button type="button" className="icon-action" aria-label="Refresh active sessions" disabled={loadingSessions} onClick={()=>void loadSessions()}><RefreshCw size={15} className={loadingSessions?'animate-spin':''}/></button></div>
+			<div className="security-center-row">
+				<span className="security-center-session-icon"><KeyRound size={17}/></span>
+				<div className="security-center-copy"><b>Current Server Session</b><p>{activeCount} active {activeCount===1?'session':'sessions'} · Session identifiers are not displayed.</p></div>
+				<div className="security-center-session-header-actions">
+					<button type="button" className="btn bg-white/5 security-center-session-toggle" aria-label={sessionsVisible?'Hide active sessions':'Show active sessions'} aria-expanded={sessionsVisible} disabled={loadingSessions||activeCount===0} onClick={()=>setSessionsVisible(visible=>!visible)}>{sessionsVisible?<EyeOff size={15}/>:<Eye size={15}/>} {sessionsVisible?'Hide':'Show'}</button>
+					<button type="button" className="icon-action" aria-label="Refresh active sessions" disabled={loadingSessions} onClick={()=>void loadSessions()}><RefreshCw size={15} className={loadingSessions?'animate-spin':''}/></button>
+				</div>
+			</div>
 			{!deviceAssociationAvailable&&<p className="security-center-unavailable" role="status">Session details are available, but device association needs a server database update.</p>}
-			{loadingSessions?<p className="security-center-empty" role="status">Loading active sessions…</p>:sessions.length===0?<p className="security-center-empty">No active sessions are currently listed.</p>:<ul className="security-session-list">{sessions.map(activeSession=><li key={activeSession.id}><div><b>{activeSession.deviceLabel||'Unknown device'}{activeSession.current&&<span className="security-current-badge">CURRENT</span>}</b><small>{!deviceAssociationAvailable?'Association status unavailable':activeSession.deviceAssociated?'Device associated with session':'No device association'}</small><small>Created {new Date(activeSession.createdAt).toLocaleString()}</small><small>Last activity {new Date(activeSession.lastActivityAt).toLocaleString()}</small></div><div className="security-session-actions">{!activeSession.current&&<button type="button" className="icon-action" aria-label={`Revoke ${activeSession.deviceLabel||'session'}`} onClick={()=>startSessionAction('revoke-session',activeSession.id)}><Trash2 size={15}/></button>}{activeSession.current&&<span className="muted text-xs">This device</span>}</div></li>)}</ul>}
+			{loadingSessions?<p className="security-center-empty" role="status">Loading active sessions…</p>:sessions.length===0?<p className="security-center-empty">No active sessions are currently listed.</p>:sessionsVisible&&<>
+				<ul className="security-session-list">
+					{displayedSessions.map(activeSession=><li key={activeSession.id}>
+						<div>
+							<b>{activeSession.deviceLabel||'Unknown device'}{activeSession.current&&<span className="security-current-badge">CURRENT</span>}</b>
+							<small>{!deviceAssociationAvailable?'Association status unavailable':activeSession.deviceAssociated?'Device associated with session':'No device association'}</small>
+							<small>Created {new Date(activeSession.createdAt).toLocaleString()}</small>
+							<small>Last activity {new Date(activeSession.lastActivityAt).toLocaleString()}</small>
+						</div>
+						<div className="security-session-actions">
+							{!activeSession.current&&<button type="button" className="icon-action" aria-label={`Revoke ${activeSession.deviceLabel||'session'}`} onClick={()=>startSessionAction('revoke-session',activeSession.id)}><Trash2 size={15}/></button>}
+							{activeSession.current&&<span className="muted text-xs">This device</span>}
+						</div>
+					</li>)}
+				</ul>
+				{sessionPageCount>1&&<nav className="security-session-pagination" aria-label="Active session pages">
+					<button type="button" className="icon-action" aria-label="Previous sessions" disabled={sessionPage===1} onClick={()=>setSessionPage(page=>Math.max(1,page-1))}><ChevronLeft size={16}/></button>
+					<span aria-live="polite">Page {sessionPage} of {sessionPageCount}</span>
+					<button type="button" className="icon-action" aria-label="Next sessions" disabled={sessionPage===sessionPageCount} onClick={()=>setSessionPage(page=>Math.min(sessionPageCount,page+1))}><ChevronRight size={16}/></button>
+				</nav>}
+			</>}
 			{sessions.length>0&&<div className="security-center-session-buttons"><button type="button" className="btn bg-white/5" disabled={busy||activeCount<2} onClick={()=>startSessionAction('logout-others')}><LogOut size={15}/> Log out other sessions</button><button type="button" className="btn bg-loss text-black" disabled={busy} onClick={()=>startSessionAction('logout-all')}><LogOut size={15}/> Log out all devices</button></div>}
 			{sessionAction&&<form className="security-center-form security-session-reauth" onSubmit={event=>void submitSessionAction(event)}>
 				<p className="text-sm">{needsSessionConfirmation?'Confirm this session change with your current password.':'Verify your identity before revoking this session.'}</p>

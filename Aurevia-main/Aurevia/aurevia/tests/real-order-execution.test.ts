@@ -148,6 +148,27 @@ describe('REAL internal simulated order settlement',()=>{
 		}));
 	});
 
+	it('records a REAL simulated trading loss in realized P/L and credits only net sale proceeds',async()=>{
+		currentOrder=order(OrderSide.SELL,'1');
+		currentPosition={
+			id:'position-1',userId:'user-1',instrumentId:'btc-usd',accountMode:AccountMode.REAL,side:OrderSide.BUY,
+			status:'OPEN',quantity:new Decimal(1),entryPrice:new Decimal('120.5'),margin:new Decimal('120.5'),
+			realizedPnl:new Decimal(0),settlementCurrency:'USD',
+		};
+		await executeRealOrderTx(tx as unknown as Prisma.TransactionClient,currentOrder.id,80,new Decimal(1));
+
+		expect(currentPosition?.status).toBe('CLOSED');
+		expect((currentPosition?.realizedPnl as Prisma.Decimal).toString()).toBe('-41.3');
+		const entries=mocks.ledgerTransactionCreate.mock.calls[0][0].data.entries.create as Array<{account:{connect:{id:string}};type:EntryType;amount:Prisma.Decimal}>;
+		expect(entries).toEqual(expect.arrayContaining([
+			expect.objectContaining({account:{connect:{id:'USER:user-1:REAL:USD'}},type:EntryType.CREDIT,amount:new Decimal('79.2')}),
+			expect.objectContaining({account:{connect:{id:'SYSTEM:REAL:TRADING_FEES:USD'}},type:EntryType.CREDIT,amount:new Decimal('0.8')}),
+		]));
+		expect(entries).not.toContainEqual(expect.objectContaining({
+			account:{connect:{id:'USER:user-1:REAL:USD'}},type:EntryType.CREDIT,amount:new Decimal('120.5'),
+		}));
+	});
+
 	it('does not fill a profitable REAL sell when treasury cannot back the profit',async()=>{
 		currentOrder=order(OrderSide.SELL,'1');
 		currentPosition={
