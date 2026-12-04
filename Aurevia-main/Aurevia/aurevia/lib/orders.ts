@@ -9,8 +9,8 @@ import {getDemoAiConfig} from '@/lib/demo-ai-config';
 import {availableWalletAmount,getRealWalletReservations,lockRealWalletCurrencies,roundWalletAmount} from '@/lib/real-wallet-reservations';
 import {LEGACY_EXTERNAL_PROVIDER} from '@/lib/bitcoin-funding';
 import {getServerConfiguration} from '@/lib/config/env';
-import {getAdditionalMarketProviderKeys,getMarketQuoteWithFallback} from '@/lib/market-data-service';
-import {getMarketAssetForTradingSymbol,isRealOrderQuoteSource} from '@/lib/live-market';
+import {getFreeMarketTopOfBook} from '@/lib/free-market-quotes';
+import {getMarketAssetForTradingSymbol} from '@/lib/live-market';
 
 export type PlaceOrderInput={instrumentId:string;side:OrderSide;type:OrderType;quantity:number;price?:number;stopPrice?:number;expectedPrice:number;observedAt:string};
 
@@ -21,18 +21,23 @@ export async function resolveExecutionQuote(symbol:string,side?:OrderSide):Promi
  const asset=getMarketAssetForTradingSymbol(symbol);
  if(!asset)throw new Error('MARKET_QUOTE_UNAVAILABLE');
  const configuration=getServerConfiguration();
- let quote;
+ let book;
  try{
-  quote=await getMarketQuoteWithFallback(asset,getAdditionalMarketProviderKeys(configuration.marketData));
+  book=await getFreeMarketTopOfBook(asset,{
+   binanceApiKey:configuration.marketData.binanceApiKey,
+   massiveApiKey:configuration.marketData.massiveApiKey,
+  });
  }catch{
   throw new Error('MARKET_QUOTE_UNAVAILABLE');
  }
- if(!isRealOrderQuoteSource(quote.source))throw new Error('MARKET_QUOTE_UNAVAILABLE');
- if(quote.isStale)throw new Error('MARKET_QUOTE_UNAVAILABLE');
- assertFreshQuote(quote.updatedAt);
- const price=side===OrderSide.BUY?quote.ask:side===OrderSide.SELL?quote.bid:quote.price;
+ if(!book||book.isStale)throw new Error('MARKET_QUOTE_UNAVAILABLE');
+ assertFreshQuote(book.updatedAt);
+ if(!Number.isFinite(book.bid)||!Number.isFinite(book.ask)||book.bid<=0||book.ask<=0||book.bid>book.ask){
+  throw new Error('MARKET_QUOTE_UNAVAILABLE');
+ }
+ const price=side===OrderSide.BUY?book.ask:side===OrderSide.SELL?book.bid:(book.bid+book.ask)/2;
  if(!Number.isFinite(price)||price===null||price===undefined||price<=0)throw new Error('MARKET_QUOTE_UNAVAILABLE');
- return {price,updatedAt:quote.updatedAt};
+ return {price,updatedAt:book.updatedAt};
 }
 
 function executable(type:OrderType,side:OrderSide,market:number,price?:number,stopPrice?:number){

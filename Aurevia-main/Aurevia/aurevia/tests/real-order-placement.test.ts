@@ -13,7 +13,7 @@ const mocks=vi.hoisted(()=>({
 	lockCurrencies:vi.fn(),
 	reservations:vi.fn(),
 	notification:vi.fn(),
-	getQuote:vi.fn(),
+	topOfBook:vi.fn(),
 }));
 
 vi.mock('@/lib/db',()=>({db:{
@@ -27,18 +27,13 @@ vi.mock('@/lib/real-wallet-reservations',async importOriginal=>{
 	return {...original,getRealWalletReservations:mocks.reservations,lockRealWalletCurrencies:mocks.lockCurrencies};
 });
 vi.mock('@/lib/notifications',()=>({createNotification:mocks.notification}));
-vi.mock('@/lib/config/env',()=>({getServerConfiguration:()=>({marketData:{twelveDataApiKey:'test',twelveDataBaseUrl:'https://api.twelvedata.com',productionLicenseConfirmed:true}})}));
+vi.mock('@/lib/config/env',()=>({getServerConfiguration:()=>({marketData:{binanceApiKey:'binance-test-key',massiveApiKey:'massive-test-key'}})}));
 vi.mock('@/lib/live-market',()=>({
 	getMarketAssetForTradingSymbol:vi.fn(()=>({id:'BTC',ticker:'BTC-USD',name:'Bitcoin USD',type:'CRYPTO',currency:'USD'})),
-	isMarketExecutionQuoteSource:vi.fn((source:string)=>['Twelve Data','Finnhub','Alpha Vantage','Financial Modeling Prep','Binance','CoinGecko','Frankfurter','Yahoo Finance','Stooq'].includes(source)),
-	isRealOrderQuoteSource:vi.fn((source:string)=>source!=='Aurevia Internal'&&['Twelve Data','Finnhub','Alpha Vantage','Financial Modeling Prep','Binance','CoinGecko','Frankfurter','Yahoo Finance','Stooq'].includes(source)),
 }));
-vi.mock('@/lib/market-data-service',()=>({
-	getAdditionalMarketProviderKeys:vi.fn(()=>({twelveDataApiKey:'test',twelveDataBaseUrl:'https://api.twelvedata.com',productionLicenseConfirmed:true})),
-	getMarketQuoteWithFallback:mocks.getQuote,
-}));
+vi.mock('@/lib/free-market-quotes',()=>({getFreeMarketTopOfBook:mocks.topOfBook}));
 
-import {placeRealOrder} from '@/lib/orders';
+import {placeRealOrder,resolveExecutionQuote} from '@/lib/orders';
 
 const Decimal=Prisma.Decimal;
 const instrument=(overrides:Record<string,unknown>={})=>({
@@ -70,10 +65,10 @@ describe('REAL internal wallet-funded order placement',()=>{
 		mocks.reservations.mockResolvedValue({buy:new Decimal(0),sell:new Decimal(0),withdrawals:new Decimal(0),unboundedBuyReservation:false});
 		mocks.auditLog.mockResolvedValue({});
 		mocks.notification.mockResolvedValue(undefined);
-		mocks.getQuote.mockImplementation(async()=>({
-			price:selectedInstrument.price.toNumber(),updatedAt:new Date(Date.now()-1_000).toISOString(),
+		mocks.topOfBook.mockImplementation(async()=>({
 			bid:selectedInstrument.price.toNumber()-1,ask:selectedInstrument.price.toNumber()+1,
-			source:'Twelve Data',isStale:false,
+			updatedAt:new Date(Date.now()-1_000).toISOString(),source:'Binance',
+			timestampKind:'OBSERVED',isStale:false,
 		}));
 		mocks.createOrder.mockImplementation(async({data}:{data:Record<string,unknown>})=>({
 			id:'order-1',...data,quantity:new Decimal(String(data.quantity)),filledQuantity:new Decimal(0),
@@ -182,57 +177,64 @@ describe('REAL internal wallet-funded order placement',()=>{
 		expect(mocks.createOrder).not.toHaveBeenCalled();
 	});
 
-	it('rejects REAL placement when Twelve Data is unavailable',async()=>{
-		mocks.getQuote.mockRejectedValueOnce(new Error('Twelve Data unavailable'));
+	it('rejects REAL placement when an executable top-of-book is unavailable',async()=>{
+		mocks.topOfBook.mockResolvedValueOnce(null);
 		await expect(placeRealOrder('user-1',input(),'provider-unavailable-key-001',{requireExpectedPriceMatch:true}))
 			.rejects.toThrow('MARKET_QUOTE_UNAVAILABLE');
 		expect(mocks.createOrder).not.toHaveBeenCalled();
 	});
 
 	it('requires the executable ask for buys and bid for sells',async()=>{
-		mocks.getQuote.mockResolvedValueOnce({
-			price:100,bid:99,ask:null,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'Twelve Data',isStale:false,
+		mocks.topOfBook.mockResolvedValueOnce({
+			bid:99,ask:null,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'Binance',
+			timestampKind:'OBSERVED',isStale:false,
 		});
 		await expect(placeRealOrder('user-1',input(),'missing-ask-order-001'))
 			.rejects.toThrow('MARKET_QUOTE_UNAVAILABLE');
 		expect(mocks.createOrder).not.toHaveBeenCalled();
 
-		mocks.getQuote.mockResolvedValueOnce({
-			price:100,bid:null,ask:101,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'Twelve Data',isStale:false,
+		mocks.topOfBook.mockResolvedValueOnce({
+			bid:null,ask:101,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'Binance',
+			timestampKind:'OBSERVED',isStale:false,
 		});
 		await expect(placeRealOrder('user-1',input({side:OrderSide.SELL}),'missing-bid-order-001'))
 			.rejects.toThrow('MARKET_QUOTE_UNAVAILABLE');
 		expect(mocks.createOrder).not.toHaveBeenCalled();
 	});
 
-	it('rejects internal simulated marks as REAL order reference quotes',async()=>{
-		mocks.getQuote.mockResolvedValueOnce({
-			price:100,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'Aurevia Internal',isStale:false,
-		});
-
+	it('rejects aggregate or internal spot marks when no real top-of-book is available',async()=>{
+		mocks.topOfBook.mockResolvedValueOnce(null);
 		await expect(placeRealOrder('user-1',input(),'internal-mark-order-key-001',{requireExpectedPriceMatch:true}))
 			.rejects.toThrow('MARKET_QUOTE_UNAVAILABLE');
 		expect(mocks.createOrder).not.toHaveBeenCalled();
 	});
 
-	it('accepts a fresh configured fallback provider quote for REAL placement',async()=>{
-		mocks.getQuote.mockResolvedValueOnce({
-			price:100,bid:99,ask:101,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'Finnhub',isStale:false,
+	it('uses the real ask for simulated buys and the real bid for simulated sells',async()=>{
+		const updatedAt=new Date(Date.now()-1_000).toISOString();
+		mocks.topOfBook.mockResolvedValueOnce({
+			bid:99,ask:101,updatedAt,source:'Massive',timestampKind:'PROVIDER',isStale:false,
 		});
 
-		await placeRealOrder('user-1',input(),'finnhub-order-key-001',{requireExpectedPriceMatch:true});
+		await expect(resolveExecutionQuote('BTC/USD',OrderSide.BUY)).resolves.toEqual({price:101,updatedAt});
 
-		expect(mocks.createOrder).toHaveBeenCalledOnce();
+		mocks.topOfBook.mockResolvedValueOnce({
+			bid:99,ask:101,updatedAt,source:'Massive',timestampKind:'PROVIDER',isStale:false,
+		});
+		await expect(resolveExecutionQuote('BTC/USD',OrderSide.SELL)).resolves.toEqual({price:99,updatedAt});
 	});
 
-	it('accepts a fresh free-provider quote for REAL placement',async()=>{
-		mocks.getQuote.mockResolvedValueOnce({
-			price:100,bid:99,ask:101,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'CoinGecko',isStale:false,
+	it('rejects stale and crossed top-of-book snapshots',async()=>{
+		mocks.topOfBook.mockResolvedValueOnce({
+			bid:99,ask:101,updatedAt:new Date(Date.now()-31_000).toISOString(),
+			source:'Binance',timestampKind:'OBSERVED',isStale:false,
 		});
+		await expect(resolveExecutionQuote('BTC/USD',OrderSide.BUY)).rejects.toThrow('STALE_MARKET_QUOTE');
 
-		await placeRealOrder('user-1',input(),'coingecko-order-key-001',{requireExpectedPriceMatch:true});
-
-		expect(mocks.createOrder).toHaveBeenCalledOnce();
+		mocks.topOfBook.mockResolvedValueOnce({
+			bid:102,ask:101,updatedAt:new Date().toISOString(),
+			source:'Binance',timestampKind:'OBSERVED',isStale:false,
+		});
+		await expect(resolveExecutionQuote('BTC/USD',OrderSide.BUY)).rejects.toThrow('MARKET_QUOTE_UNAVAILABLE');
 	});
 
 	it('returns a matching idempotent order without placing it twice even after its quote expires',async()=>{
@@ -244,7 +246,7 @@ describe('REAL internal wallet-funded order placement',()=>{
 
 		expect(order).toBe(existing);
 		expect(mocks.createOrder).not.toHaveBeenCalled();
-		expect(mocks.getQuote).not.toHaveBeenCalled();
+		expect(mocks.topOfBook).not.toHaveBeenCalled();
 		expect(mocks.user).not.toHaveBeenCalled();
 	});
 });
