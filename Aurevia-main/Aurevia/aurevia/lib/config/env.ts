@@ -78,6 +78,8 @@ export type ServerConfiguration = {
     coingeckoApiKey:string;
     coinMarketCapApiKey:string;
     massiveApiKey:string;
+    massiveApiBaseUrl:string;
+    massiveApiBaseUrlValid:boolean;
     frankfurterApiUrl:string;
     frankfurterApiUrlValid:boolean;
     twelveDataApiKey:string;
@@ -221,6 +223,17 @@ export function normalizeFrankfurterApiUrl(value:string):string|null{
   }
 }
 
+export function normalizeMassiveApiBaseUrl(value:string):string|null{
+  try{
+    const parsed=new URL(value.trim());
+    if(parsed.protocol!=='https:'||parsed.hostname.toLowerCase()!=='api.massive.com')return null;
+    if(parsed.username||parsed.password||parsed.port||!['','/'].includes(parsed.pathname)||parsed.search||parsed.hash)return null;
+    return 'https://api.massive.com';
+  }catch{
+    return null;
+  }
+}
+
 export function normalizeTermiiBaseUrl(value: string): string | null {
   try {
     const parsed = new URL(value.trim());
@@ -265,6 +278,7 @@ export function getServerConfiguration(source: EnvironmentSource = process.env):
   const coingeckoApiKey=env('COINGECKO_API_KEY',source);
   const coinMarketCapApiKey=env('COINMARKETCAP_API_KEY',source);
   const massiveApiKey=env('MASSIVE_API_KEY',source);
+  const massiveApiBaseUrl=normalizeMassiveApiBaseUrl(env('MASSIVE_API_BASE_URL',source)||'https://api.massive.com');
   const frankfurterApiUrl=normalizeFrankfurterApiUrl(env('FRANKFURTER_API_URL',source)||'https://api.frankfurter.app');
   const twelveDataApiKey=env('TWELVE_DATA_API_KEY',source)||env('MARKET_DATA_API_KEY',source);
   const twelveDataBaseUrlRaw=env('TWELVE_DATA_BASE_URL',source)||env('MARKET_DATA_API_URL',source)||'https://api.twelvedata.com';
@@ -410,6 +424,8 @@ export function getServerConfiguration(source: EnvironmentSource = process.env):
       coingeckoApiKey,
       coinMarketCapApiKey,
       massiveApiKey,
+      massiveApiBaseUrl:massiveApiBaseUrl||'',
+      massiveApiBaseUrlValid:Boolean(massiveApiBaseUrl),
       frankfurterApiUrl:frankfurterApiUrl||'',
       frankfurterApiUrlValid:Boolean(frankfurterApiUrl),
       twelveDataApiKey,
@@ -471,6 +487,7 @@ export function validateServerConfiguration(config: ServerConfiguration): string
   issues.push(...config.kyc.formattingIssues);
   if(!config.marketData.twelveDataBaseUrlValid)issues.push('TWELVE_DATA_BASE_URL must be https://api.twelvedata.com');
   if(!config.marketData.twelveDataWebSocketUrlValid)issues.push('TWELVE_DATA_WS_URL must be wss://ws.twelvedata.com');
+  if(!config.marketData.massiveApiBaseUrlValid)issues.push('MASSIVE_API_BASE_URL must be https://api.massive.com');
   if(!config.marketData.frankfurterApiUrlValid)issues.push('FRANKFURTER_API_URL must use a supported Frankfurter HTTPS endpoint');
   if(config.kyc.engine!=='internal')issues.push('AUREVIA_KYC_ENGINE must be internal');
   return issues;
@@ -495,6 +512,7 @@ export function configurationSummary(config: ServerConfiguration) {
       coingeckoConfigured:Boolean(config.marketData.coingeckoApiKey),
       coinMarketCapConfigured:Boolean(config.marketData.coinMarketCapApiKey),
       massiveConfigured:Boolean(config.marketData.massiveApiKey),
+      massiveApiBaseUrlValid:config.marketData.massiveApiBaseUrlValid,
       frankfurterApiUrlValid:config.marketData.frankfurterApiUrlValid,
       twelveDataConfigured:Boolean(config.marketData.twelveDataApiKey),
       twelveDataBaseUrlValid:config.marketData.twelveDataBaseUrlValid,

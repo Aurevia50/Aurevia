@@ -11,6 +11,7 @@ export type FreeMarketProviderConfig={
 	coingeckoApiKey?:string;
 	coinMarketCapApiKey?:string;
 	massiveApiKey?:string;
+	massiveApiBaseUrl?:string;
 	frankfurterApiUrl?:string;
 };
 
@@ -45,6 +46,8 @@ export type FreeTopOfBook={
 };
 
 const MAX_QUOTE_AGE_MS=5*60_000;
+const BINANCE_PUBLIC_API_BASE_URL='https://data-api.binance.vision/api/v3';
+const MASSIVE_API_BASE_URL='https://api.massive.com';
 const COINGECKO_BASE_URL='https://api.coingecko.com/api/v3';
 const COINGECKO_ID_CACHE_TTL_MS=6*60*60_000;
 const COINGECKO_MAX_CACHE_ENTRIES=500;
@@ -248,11 +251,66 @@ async function fetchJson(url: string, timeoutMs = 2_000, headers:Record<string,s
 	}
 }
 
+function classifyMassiveHttpFailure(status:number,responseBody:string){
+	const detail=responseBody.toLowerCase();
+	if(status===401||/invalid (api )?key|credential|authentication failed/.test(detail))return 'CREDENTIAL_REJECTED';
+	if(status===429)return 'RATE_LIMITED';
+	if(status===403){
+		if(/exchange agreement|agreement required/.test(detail))return 'EXCHANGE_AGREEMENT_REQUIRED';
+		if(/delayed|real.?time|sip/.test(detail))return 'DATA_ENTITLEMENT_RESTRICTED';
+		if(/plan|subscription|tier|upgrade|entitlement|stocks/.test(detail))return 'PLAN_OR_PRODUCT_ENTITLEMENT_REQUIRED';
+		return 'ACCESS_FORBIDDEN_UNSPECIFIED';
+	}
+	return 'HTTP_ERROR';
+}
+
+async function fetchMassiveJson(url:string,apiKey:string,symbol:string):Promise<unknown|null>{
+	if(process.env.AUREVIA_E2E_DISABLE_EXTERNAL_MARKET_DATA==='1')return null;
+	const controller=new AbortController();
+	const timer=setTimeout(()=>controller.abort(),2_000);
+	try{
+		const response=await fetch(url,{
+			signal:controller.signal,
+			headers:{
+				Accept:'application/json',
+				'User-Agent':'AureviaExchange/1.0 (platform market-data)',
+				Authorization:`Bearer ${apiKey}`,
+			},
+			cache:'no-store',
+		});
+		if(!response.ok){
+			const responseBody=await response.text();
+			console.warn('[market-data] Massive provider request failed.',{
+				provider:'Massive',
+				symbol,
+				httpStatus:response.status,
+				errorCode:classifyMassiveHttpFailure(response.status,responseBody),
+			});
+			return null;
+		}
+		try{
+			return await response.json();
+		}catch{
+			console.warn('[market-data] Massive provider returned invalid JSON.',{
+				provider:'Massive',symbol,errorCode:'INVALID_PROVIDER_RESPONSE',
+			});
+			return null;
+		}
+	}catch{
+		console.warn('[market-data] Massive provider request failed.',{
+			provider:'Massive',symbol,errorCode:'REQUEST_FAILED',
+		});
+		return null;
+	}finally{
+		clearTimeout(timer);
+	}
+}
+
 async function quoteBinance(symbol: string,apiKey=''): Promise<FreeQuote | null> {
 	const key = normalizeSymbol(symbol);
 	const pair = CRYPTO_BINANCE[symbol] || CRYPTO_BINANCE[key] || CRYPTO_BINANCE[symbol.toUpperCase()];
 	if (!pair) return null;
-	const data = (await fetchJson(`https://api.binance.com/api/v3/ticker/24hr?symbol=${pair}`,2_000,apiKey?{'X-MBX-APIKEY':apiKey}:{})) as
+	const data = (await fetchJson(`${BINANCE_PUBLIC_API_BASE_URL}/ticker/24hr?symbol=${pair}`,2_000,apiKey?{'X-MBX-APIKEY':apiKey}:{})) as
 		| {lastPrice?: string; prevClosePrice?: string; priceChange?: string; priceChangePercent?: string;closeTime?:number} | null;
 	const price = data?.lastPrice ? Number(data.lastPrice) : NaN;
 	const timestamp=quoteTimestamp(data?.closeTime);
@@ -273,7 +331,7 @@ async function topOfBookBinance(symbol:string,apiKey=''):Promise<FreeTopOfBook|n
 	const pair=CRYPTO_BINANCE[symbol.toUpperCase()];
 	if(!pair)return null;
 	const data=await fetchJson(
-		`https://api.binance.com/api/v3/depth?symbol=${pair}&limit=1`,
+		`${BINANCE_PUBLIC_API_BASE_URL}/depth?symbol=${pair}&limit=10`,
 		2_000,
 		apiKey?{'X-MBX-APIKEY':apiKey}:{},
 	) as {bids?:unknown;asks?:unknown}|null;
@@ -286,14 +344,23 @@ async function topOfBookBinance(symbol:string,apiKey=''):Promise<FreeTopOfBook|n
 	const bid=firstPrice(data?.bids);
 	const ask=firstPrice(data?.asks);
 	if(bid===null||ask===null||bid>ask)return null;
-	return {bid,ask,updatedAt:new Date().toISOString(),source:'Binance',timestampKind:'OBSERVED',isStale:false};
+	const timestamp=quoteTimestamp(Date.now());
+	if(!timestamp)return null;
+	return {bid,ask,...timestamp,source:'Binance',timestampKind:'OBSERVED'};
 }
 
-async function topOfBookMassive(ticker:string,apiKey=''):Promise<FreeTopOfBook|null>{
+async function topOfBookMassive(
+	ticker:string,
+	apiKey='',
+	apiBaseUrl=MASSIVE_API_BASE_URL,
+):Promise<FreeTopOfBook|null>{
 	if(!apiKey)return null;
-	const url=new URL(`https://api.massive.com/v2/last/nbbo/${encodeURIComponent(ticker)}`);
-	url.searchParams.set('apiKey',apiKey);
-	const data=await fetchJson(url.toString(),2_000) as {results?:{p?:number;P?:number;t?:number}}|null;
+	const url=new URL(`/v2/last/nbbo/${encodeURIComponent(ticker)}`,`${apiBaseUrl.replace(/\/+$/,'')}/`);
+	const data=await fetchMassiveJson(url.toString(),apiKey,ticker) as {
+		status?:string;
+		results?:{p?:number;P?:number;t?:number};
+	}|null;
+	if(data?.status!=='OK')return null;
 	const bid=data?.results?.p;
 	const ask=data?.results?.P;
 	const timestamp=quoteTimestamp(data?.results?.t,1e-6);
@@ -310,7 +377,7 @@ export async function getFreeMarketTopOfBook(
 		return topOfBookBinance(normalizeSymbol(asset.id),providers.binanceApiKey);
 	}
 	if(asset.type==='STOCK'){
-		return topOfBookMassive(asset.ticker,providers.massiveApiKey);
+		return topOfBookMassive(asset.ticker,providers.massiveApiKey,providers.massiveApiBaseUrl);
 	}
 	return null;
 }
@@ -361,14 +428,19 @@ async function quoteCoinMarketCap(symbol:string,apiKey=''):Promise<FreeQuote|nul
 	return {symbol,price,previousClose:price-change,change,changePercent,...timestamp,source:'CoinMarketCap'};
 }
 
-async function quoteMassive(symbol:string,apiKey=''):Promise<FreeQuote|null>{
+async function quoteMassive(
+	symbol:string,
+	apiKey='',
+	apiBaseUrl=MASSIVE_API_BASE_URL,
+):Promise<FreeQuote|null>{
 	const ticker=CRYPTO_MASSIVE[normalizeSymbol(symbol)];
 	if(!ticker||!apiKey)return null;
-	const url=new URL(`https://api.massive.com/v2/last/trade/${encodeURIComponent(ticker)}`);
-	url.searchParams.set('apiKey',apiKey);
-	const data=await fetchJson(url.toString(),2_000) as {
+	const url=new URL(`/v2/last/trade/${encodeURIComponent(ticker)}`,`${apiBaseUrl.replace(/\/+$/,'')}/`);
+	const data=await fetchMassiveJson(url.toString(),apiKey,ticker) as {
+		status?:string;
 		results?:{p?:number;t?:number};
 	}|null;
+	if(data?.status!=='OK')return null;
 	const price=data?.results?.p;
 	const timestamp=quoteTimestamp(data?.results?.t,1e-6);
 	if(!Number.isFinite(price)||!price||price<=0||!timestamp)return null;
@@ -464,7 +536,7 @@ export async function getFreeMarketQuote(symbol:string,providers:FreeMarketProvi
 		()=>quoteBinance(symbol,providers.binanceApiKey),
 		()=>quoteCoinGecko(symbol,providers.coingeckoApiKey),
 		()=>quoteCoinMarketCap(symbol,providers.coinMarketCapApiKey),
-		()=>quoteMassive(symbol,providers.massiveApiKey),
+		()=>quoteMassive(symbol,providers.massiveApiKey,providers.massiveApiBaseUrl),
 		()=>quoteFrankfurter(symbol,providers.frankfurterApiUrl),
 		()=>quoteYahoo(symbol),
 		()=>quoteStooq(symbol),

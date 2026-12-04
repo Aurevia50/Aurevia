@@ -26,6 +26,7 @@ export async function resolveExecutionQuote(symbol:string,side?:OrderSide):Promi
   book=await getFreeMarketTopOfBook(asset,{
    binanceApiKey:configuration.marketData.binanceApiKey,
    massiveApiKey:configuration.marketData.massiveApiKey,
+   massiveApiBaseUrl:configuration.marketData.massiveApiBaseUrl,
   });
  }catch{
   throw new Error('MARKET_QUOTE_UNAVAILABLE');

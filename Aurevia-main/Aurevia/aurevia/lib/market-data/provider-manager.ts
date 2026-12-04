@@ -15,6 +15,7 @@ export type MarketProviderKeys={
 	coingeckoApiKey?:string;
 	coinMarketCapApiKey?:string;
 	massiveApiKey?:string;
+	massiveApiBaseUrl?:string;
 	frankfurterApiUrl?:string;
 	twelveDataApiKey:string;
 	twelveDataBaseUrl:string;

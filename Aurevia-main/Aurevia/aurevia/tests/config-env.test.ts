@@ -5,6 +5,7 @@ import {
   configurationSummary,
   isSupabasePublicApiKey,
   normalizeFrankfurterApiUrl,
+  normalizeMassiveApiBaseUrl,
   validateServerConfiguration,
 } from '../lib/config/env';
 import {resolveRenderApplicationUrls} from '../lib/config/render-urls';
@@ -44,6 +45,14 @@ describe('canonical environment configuration',()=>{
     expect(normalizeFrankfurterApiUrl('https://example.invalid/v2')).toBeNull();
   });
 
+  it('accepts only the secure Massive API base URL',()=>{
+    expect(normalizeMassiveApiBaseUrl('https://api.massive.com')).toBe('https://api.massive.com');
+    expect(normalizeMassiveApiBaseUrl('https://api.massive.com/')).toBe('https://api.massive.com');
+    expect(normalizeMassiveApiBaseUrl('http://api.massive.com')).toBeNull();
+    expect(normalizeMassiveApiBaseUrl('https://api.massive.com/v2')).toBeNull();
+    expect(normalizeMassiveApiBaseUrl('https://example.invalid')).toBeNull();
+  });
+
   it('keeps the Binance API key server-only while exposing only its configured status',()=>{
     const config=getServerConfiguration({
       ...source,
@@ -51,6 +60,7 @@ describe('canonical environment configuration',()=>{
       COINGECKO_API_KEY:'coingecko-private-test-key',
       COINMARKETCAP_API_KEY:'coinmarketcap-private-test-key',
       MASSIVE_API_KEY:'massive-private-test-key',
+      MASSIVE_API_BASE_URL:'https://api.massive.com',
       FRANKFURTER_API_URL:'https://api.frankfurter.dev/v2',
       MARKET_DATA_API_KEY:'legacy-twelve-data-test-key',
       MARKET_DATA_API_URL:'https://api.twelvedata.com',
@@ -62,12 +72,15 @@ describe('canonical environment configuration',()=>{
       coingeckoApiKey:'coingecko-private-test-key',
       coinMarketCapApiKey:'coinmarketcap-private-test-key',
       massiveApiKey:'massive-private-test-key',
+      massiveApiBaseUrl:'https://api.massive.com',
+      massiveApiBaseUrlValid:true,
       frankfurterApiUrl:'https://api.frankfurter.dev/v2',
       twelveDataApiKey:'legacy-twelve-data-test-key',
     });
     expect(summary.marketDataProviders).toMatchObject({
       binanceConfigured:true,coingeckoConfigured:true,coinMarketCapConfigured:true,
       massiveConfigured:true,frankfurterApiUrlValid:true,twelveDataConfigured:true,
+      massiveApiBaseUrlValid:true,
     });
     for(const secret of ['binance-private-test-key','coingecko-private-test-key','coinmarketcap-private-test-key','massive-private-test-key','legacy-twelve-data-test-key']){
       expect(JSON.stringify(summary)).not.toContain(secret);

@@ -32,6 +32,7 @@ export function getAdditionalMarketProviderKeys(marketData:ServerConfiguration['
 		coingeckoApiKey:marketData.coingeckoApiKey,
 		coinMarketCapApiKey:marketData.coinMarketCapApiKey,
 		massiveApiKey:marketData.massiveApiKey,
+		massiveApiBaseUrl:marketData.massiveApiBaseUrl,
 		frankfurterApiUrl:marketData.frankfurterApiUrl,
 		twelveDataApiKey:marketData.twelveDataApiKey,
 		twelveDataBaseUrl:marketData.twelveDataBaseUrl,

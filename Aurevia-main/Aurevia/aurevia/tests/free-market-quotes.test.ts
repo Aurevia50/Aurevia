@@ -5,6 +5,7 @@ afterEach(()=>{
 	vi.useRealTimers();
 	vi.unstubAllEnvs();
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 });
 
 function jsonResponse(data:unknown){
@@ -101,8 +102,21 @@ describe('free market quote freshness',()=>{
 				bid:99.5,ask:100.5,updatedAt:now.toISOString(),source:'Binance',
 				timestampKind:'OBSERVED',isStale:false,
 			});
-			expect(String(fetcher.mock.calls[0][0])).toBe('https://api.binance.com/api/v3/depth?symbol=BTCUSDT&limit=1');
+			expect(String(fetcher.mock.calls[0][0])).toBe('https://data-api.binance.vision/api/v3/depth?symbol=BTCUSDT&limit=10');
 			expect(fetcher.mock.calls[0][1]).toMatchObject({headers:expect.objectContaining({'X-MBX-APIKEY':'binance-test-key'})});
+		});
+
+		it('uses the public Binance book without requiring an API key',async()=>{
+			const fetcher=vi.fn().mockResolvedValue(jsonResponse({
+				bids:[['99.5','2.1']],asks:[['100.5','1.3']],
+			}));
+			vi.stubGlobal('fetch',fetcher);
+
+			await expect(getFreeMarketTopOfBook({id:'BTC',ticker:'BTC-USD',type:'CRYPTO'}))
+				.resolves.toMatchObject({bid:99.5,ask:100.5,source:'Binance',isStale:false});
+
+			expect(String(fetcher.mock.calls[0][0])).toBe('https://data-api.binance.vision/api/v3/depth?symbol=BTCUSDT&limit=10');
+			expect(fetcher.mock.calls[0][1].headers).not.toHaveProperty('X-MBX-APIKEY');
 		});
 
 		it('rejects crossed or malformed Binance snapshots',async()=>{
@@ -114,24 +128,110 @@ describe('free market quote freshness',()=>{
 			await expect(getFreeMarketTopOfBook({id:'BTC',ticker:'BTC-USD',type:'CRYPTO'})).resolves.toBeNull();
 		});
 
-		it('uses a fresh Massive NBBO response for stocks and retains provider time',async()=>{
+		it('rejects empty books and Binance provider errors',async()=>{
+			const fetcher=vi.fn()
+				.mockResolvedValueOnce(jsonResponse({bids:[],asks:[]}))
+				.mockResolvedValueOnce(new Response('',{status:503}));
+			vi.stubGlobal('fetch',fetcher);
+
+			await expect(getFreeMarketTopOfBook({id:'BTC',ticker:'BTC-USD',type:'CRYPTO'})).resolves.toBeNull();
+			await expect(getFreeMarketTopOfBook({id:'BTC',ticker:'BTC-USD',type:'CRYPTO'})).resolves.toBeNull();
+			expect(fetcher).toHaveBeenCalledTimes(2);
+		});
+
+		it.each(['AAPL','MSFT','NVDA'])('uses a fresh Massive NBBO response for %s with Bearer authentication',async ticker=>{
 			const now=new Date('2026-12-01T12:00:00.000Z');
 			vi.useFakeTimers();
 			vi.setSystemTime(now);
 			const timestamp=Math.floor((now.getTime()-10_000)*1e6);
 			const fetcher=vi.fn().mockResolvedValue(jsonResponse({
+				status:'OK',
 				results:{p:99.75,P:100.25,t:timestamp},
+			}));
+			vi.stubGlobal('fetch',fetcher);
+
+			await expect(getFreeMarketTopOfBook(
+				{id:ticker,ticker,type:'STOCK'},
+				{massiveApiKey:'massive-test-key',massiveApiBaseUrl:'https://api.massive.com'},
+			)).resolves.toMatchObject({
+				bid:99.75,ask:100.25,source:'Massive',timestampKind:'PROVIDER',isStale:false,
+				updatedAt:'2026-12-01T11:59:50.000Z',
+			});
+			expect(String(fetcher.mock.calls[0][0])).toBe(`https://api.massive.com/v2/last/nbbo/${ticker}`);
+			expect(fetcher.mock.calls[0][1].headers).toMatchObject({Authorization:'Bearer massive-test-key'});
+			expect(String(fetcher.mock.calls[0][0])).not.toContain('massive-test-key');
+		});
+
+		it.each([
+			{status:401,body:'invalid API key',errorCode:'CREDENTIAL_REJECTED'},
+			{status:403,body:'Invalid API key',errorCode:'CREDENTIAL_REJECTED'},
+			{status:403,body:'Stocks data requires a higher subscription plan',errorCode:'PLAN_OR_PRODUCT_ENTITLEMENT_REQUIRED'},
+			{status:403,body:'Real-time data access is not included',errorCode:'DATA_ENTITLEMENT_RESTRICTED'},
+			{status:403,body:'Exchange agreement required',errorCode:'EXCHANGE_AGREEMENT_REQUIRED'},
+			{status:429,body:'',errorCode:'RATE_LIMITED'},
+		])('fails closed without retrying Massive HTTP $status responses',async({status,body,errorCode})=>{
+			const fetcher=vi.fn().mockResolvedValue(new Response(body,{status}));
+			const warning=vi.spyOn(console,'warn').mockImplementation(()=>undefined);
+			vi.stubGlobal('fetch',fetcher);
+
+			await expect(getFreeMarketTopOfBook(
+				{id:'AAPL',ticker:'AAPL',type:'STOCK'},
+				{massiveApiKey:'massive-test-key'},
+			)).resolves.toBeNull();
+			expect(fetcher).toHaveBeenCalledOnce();
+			expect(warning).toHaveBeenCalledWith('[market-data] Massive provider request failed.',expect.objectContaining({
+				httpStatus:status,errorCode,
+			}));
+			expect(JSON.stringify(warning.mock.calls)).not.toContain('massive-test-key');
+		});
+
+		it.each([
+			{label:'missing bid',bid:undefined,ask:100.25},
+			{label:'missing ask',bid:99.75,ask:undefined},
+			{label:'invalid timestamp',bid:99.75,ask:100.25,timestamp:0},
+			{label:'crossed book',bid:101,ask:100.25},
+		])('rejects Massive NBBO with $label',async({bid,ask,timestamp})=>{
+			const freshTimestamp=Math.floor(Date.now()*1e6)-1_000_000_000;
+			const fetcher=vi.fn().mockResolvedValue(jsonResponse({
+				status:'OK',
+				results:{p:bid,P:ask,t:timestamp??freshTimestamp},
 			}));
 			vi.stubGlobal('fetch',fetcher);
 
 			await expect(getFreeMarketTopOfBook(
 				{id:'AAPL',ticker:'AAPL',type:'STOCK'},
 				{massiveApiKey:'massive-test-key'},
-			)).resolves.toMatchObject({
-				bid:99.75,ask:100.25,source:'Massive',timestampKind:'PROVIDER',isStale:false,
-				updatedAt:'2026-12-01T11:59:50.000Z',
-			});
-			expect(String(fetcher.mock.calls[0][0])).toBe('https://api.massive.com/v2/last/nbbo/AAPL?apiKey=massive-test-key');
+			)).resolves.toBeNull();
+		});
+
+		it('rejects delayed Massive responses even when the quote shape is otherwise valid',async()=>{
+			const now=Date.now();
+			const fetcher=vi.fn().mockResolvedValue(jsonResponse({
+				status:'DELAYED',
+				results:{p:99.75,P:100.25,t:Math.floor(now*1e6)},
+			}));
+			vi.stubGlobal('fetch',fetcher);
+
+			await expect(getFreeMarketTopOfBook(
+				{id:'AAPL',ticker:'AAPL',type:'STOCK'},
+				{massiveApiKey:'massive-test-key'},
+			)).resolves.toBeNull();
+		});
+
+		it('marks stale Massive NBBO data as stale instead of replacing its timestamp',async()=>{
+			const now=new Date('2026-12-01T12:00:00.000Z');
+			vi.useFakeTimers();
+			vi.setSystemTime(now);
+			const timestamp=Math.floor((now.getTime()-6*60_000)*1e6);
+			const fetcher=vi.fn().mockResolvedValue(jsonResponse({
+				status:'OK',results:{p:99.75,P:100.25,t:timestamp},
+			}));
+			vi.stubGlobal('fetch',fetcher);
+
+			await expect(getFreeMarketTopOfBook(
+				{id:'AAPL',ticker:'AAPL',type:'STOCK'},
+				{massiveApiKey:'massive-test-key'},
+			)).resolves.toMatchObject({bid:99.75,ask:100.25,isStale:true});
 		});
 	});
 
@@ -180,7 +280,7 @@ describe('free market quote freshness',()=>{
 		vi.setSystemTime(now);
 		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
 			const url=String(input);
-			if(url.includes('binance.com'))return jsonResponse({lastPrice:'100'});
+			if(url.includes('data-api.binance.vision'))return jsonResponse({lastPrice:'100'});
 			if(url.includes('/search?'))return coinGeckoSearch();
 			if(url.includes('coingecko.com'))return jsonResponse({bitcoin:{usd:100,usd_24h_change:1}});
 			if(url.includes('yahoo.com'))return jsonResponse({chart:{result:[{meta:{regularMarketPrice:100}}]}});
@@ -198,7 +298,7 @@ describe('free market quote freshness',()=>{
 		const future=Math.floor((now.getTime()+60_000)/1_000);
 		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
 			const url=String(input);
-			if(url.includes('binance.com'))return jsonResponse({lastPrice:'100',closeTime:now.getTime()+60_000});
+			if(url.includes('data-api.binance.vision'))return jsonResponse({lastPrice:'100',closeTime:now.getTime()+60_000});
 			if(url.includes('/search?'))return coinGeckoSearch();
 			if(url.includes('coingecko.com'))return jsonResponse({bitcoin:{usd:100,last_updated_at:future}});
 			if(url.includes('yahoo.com'))return jsonResponse({chart:{result:[{meta:{regularMarketPrice:100,regularMarketTime:future}}]}});
@@ -215,7 +315,7 @@ describe('free market quote freshness',()=>{
 		vi.setSystemTime(now);
 		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
 			const url=String(input);
-			if(url.includes('binance.com'))return jsonResponse({});
+			if(url.includes('data-api.binance.vision'))return jsonResponse({});
 			if(url.includes('/search?'))return coinGeckoSearch();
 			return jsonResponse({bitcoin:{
 				usd:100,
@@ -241,7 +341,7 @@ describe('free market quote freshness',()=>{
 		vi.useFakeTimers();
 		vi.setSystemTime(now);
 		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
-			if(String(input).includes('binance.com'))return jsonResponse({});
+			if(String(input).includes('data-api.binance.vision'))return jsonResponse({});
 			if(String(input).includes('/search?'))return coinGeckoSearch();
 			return jsonResponse({bitcoin:{
 				usd:100,usd_24h_change:1,last_updated_at:Math.floor((now.getTime()-60_000)/1_000),
@@ -252,7 +352,7 @@ describe('free market quote freshness',()=>{
 		await expect(getFreeMarketQuote('BTC',{coingeckoApiKey:'coingecko-test-key'}))
 			.resolves.toMatchObject({source:'CoinGecko',isStale:false});
 
-		const binanceCall=fetcher.mock.calls.find(([input])=>String(input).includes('binance.com'));
+		const binanceCall=fetcher.mock.calls.find(([input])=>String(input).includes('data-api.binance.vision'));
 		const coinGeckoCalls=fetcher.mock.calls.filter(([input])=>String(input).includes('coingecko.com'));
 		expect(binanceCall?.[1].headers).not.toHaveProperty('x-cg-demo-api-key');
 		expect(coinGeckoCalls.length).toBeGreaterThan(0);
@@ -266,7 +366,7 @@ describe('free market quote freshness',()=>{
 		vi.stubEnv('NODE_ENV','production');
 		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
 			const url=String(input);
-			if(url.includes('binance.com'))return jsonResponse({});
+			if(url.includes('data-api.binance.vision'))return jsonResponse({});
 			if(url.includes('/search?'))return coinGeckoSearch();
 			if(url.includes('/simple/price'))return jsonResponse({bitcoin:{
 				usd:100,last_updated_at:Math.floor((now.getTime()-60_000)/1_000),
@@ -290,7 +390,7 @@ describe('free market quote freshness',()=>{
 		let rateLimited=true;
 		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
 			const url=String(input);
-			if(url.includes('binance.com'))return jsonResponse({});
+			if(url.includes('data-api.binance.vision'))return jsonResponse({});
 			if(url.includes('/search?')){
 				if(rateLimited){
 					rateLimited=false;
@@ -337,13 +437,13 @@ describe('free market quote freshness',()=>{
 			.every(([,options])=>!JSON.stringify(options.headers).includes('coinmarketcap-test-key'))).toBe(true);
 	});
 
-	it('uses the Massive last-trade endpoint and keeps its key scoped to that request',async()=>{
+	it('uses the Massive last-trade endpoint with a server-side Bearer header',async()=>{
 		const now=new Date('2026-12-01T12:00:00.000Z');
 		vi.useFakeTimers();
 		vi.setSystemTime(now);
 		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
 			if(String(input).includes('api.massive.com'))return jsonResponse({
-				results:{p:100,t:(now.getTime()-1_000)*1_000_000},
+				status:'OK',results:{p:100,t:(now.getTime()-1_000)*1_000_000},
 			});
 			return jsonResponse({});
 		});
@@ -353,7 +453,8 @@ describe('free market quote freshness',()=>{
 			.resolves.toMatchObject({source:'Massive',price:100,isStale:false});
 
 		const massiveCall=fetcher.mock.calls.find(([input])=>String(input).includes('api.massive.com'));
-		expect(String(massiveCall?.[0])).toContain('apiKey=massive-test-key');
+		expect(String(massiveCall?.[0])).not.toContain('apiKey=');
+		expect(massiveCall?.[1].headers).toMatchObject({Authorization:'Bearer massive-test-key'});
 		expect(fetcher.mock.calls.filter(([input])=>!String(input).includes('api.massive.com'))
 			.every(([input])=>!String(input).includes('massive-test-key'))).toBe(true);
 	});
