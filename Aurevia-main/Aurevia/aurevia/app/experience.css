@@ -969,7 +969,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .floating-support-header>div{display:grid;min-width:0;flex:1;gap:3px}
 .floating-support-header b{font-size:13px}
 .floating-support-header small,.floating-support-select span{color:#9ba79d;font-size:10px}
-.floating-support-icon{display:grid;width:34px;height:34px;flex:none;place-items:center;border:1px solid rgba(197,164,107,.32);border-radius:50%;color:color-mix(in srgb,var(--color-gold) 65%,white)}
+.floating-support-icon{display:grid;width:34px;height:34px;flex:none;place-items:center;border:1px solid rgba(197,164,107,.16);border-radius:50%;color:color-mix(in srgb,var(--color-gold) 65%,white)}
 .floating-support-header button{display:grid;width:34px;height:34px;flex:none;place-items:center;border:1px solid rgba(255,255,255,.1);border-radius:5px;background:rgba(255,255,255,.04);color:#cad3c9;cursor:pointer}
 .floating-support-select{display:grid;gap:5px;padding:10px 12px 0}
 .floating-support-select .input{min-height:38px;padding:7px 9px;font-size:11px}
@@ -2132,16 +2132,16 @@ button.floating-support-launcher{
   width:44px;
   height:44px;
   border-radius:14px;
-  border:1px solid rgba(212,167,44,.35);
+  border:1px solid rgba(212,167,44,.16);
   background:linear-gradient(155deg,#e7c75b 0%,#d4a72c 42%,#8f6a19 100%);
   color:#07100c;
-  box-shadow:0 12px 32px rgba(0,0,0,.4),0 0 0 1px rgba(255,255,255,.12) inset,0 1px 0 rgba(255,255,255,.35) inset;
+  box-shadow:0 12px 32px rgba(0,0,0,.4),0 0 0 1px rgba(255,255,255,.05) inset,0 1px 0 rgba(255,255,255,.15) inset;
   transition:transform .2s ease,box-shadow .2s ease;
 }
 .floating-support-launcher:hover,
 .floating-support-launcher:focus-visible{
   transform:translateY(-2px) scale(1.03);
-  box-shadow:0 16px 40px rgba(212,167,44,.35),0 0 0 1px rgba(255,255,255,.18) inset;
+  box-shadow:0 16px 40px rgba(212,167,44,.35),0 0 0 1px rgba(255,255,255,.08) inset;
   outline:none;
 }
 .floating-support-panel,
