@@ -40,8 +40,8 @@ const privateBucketCache=new Map<string,{expiresAt:number;promise:Promise<void>}
 
 function configuration():StorageConfiguration{
 	const config=getServerConfiguration().supabase;
-	if(!config.url||!config.serviceRoleKey)throw new PrivateStorageError('Private file storage is not configured. Set SUPABASE_URL and a valid SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY in the server environment.',503);
-	if(!config.storageAuthorizationKey)throw new PrivateStorageError('Private Supabase Storage requires SUPABASE_SERVICE_ROLE_KEY to contain a legacy service_role JWT for Authorization. A modern sb_secret API key alone is not sufficient.',503);
+	if(!config.url)throw new PrivateStorageError('Private file storage needs SUPABASE_URL or NEXT_PUBLIC_SUPABASE_URL in the server environment.',503);
+	if(!config.serviceRoleKey)throw new PrivateStorageError('Private file storage needs a valid server-only SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY.',503);
 	try{
 		const parsed=new URL(config.url);
 		const isLocalHttp=parsed.protocol==='http:'&&['localhost','127.0.0.1','::1'].includes(parsed.hostname);
@@ -143,7 +143,7 @@ async function verifyPrivateBucket(config:StorageConfiguration,bucket:string){
 }
 
 function storageResponseMessage(operation:string,status:number){
-	if(status===400)return `Private Storage rejected the ${operation} request (HTTP 400). Confirm the project URL, API key, legacy service_role JWT, and request configuration.`;
+	if(status===400)return `Private Storage rejected the ${operation} request (HTTP 400). Confirm the project URL, server API key, bucket permissions, and request configuration.`;
 	if(status===401)return `Private Storage rejected server authentication during the ${operation} (HTTP 401). Verify the configured project credentials.`;
 	if(status===403)return `Private Storage denied the ${operation} (HTTP 403). Verify service-role permissions and bucket configuration.`;
 	if(status===404)return `The required private Storage bucket or object was not found during the ${operation} (HTTP 404).`;
@@ -227,5 +227,5 @@ export async function createPrivateSignedUrl(area:PrivateStorageArea,ownerId:str
 
 export function isPrivateStorageConfigured(){
 	const config=getServerConfiguration().supabase;
-	return Boolean(config.url&&config.serviceRoleKey&&config.storageAuthorizationKey);
+	return Boolean(config.url&&config.serviceRoleKey);
 }

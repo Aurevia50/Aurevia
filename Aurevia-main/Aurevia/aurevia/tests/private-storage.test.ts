@@ -12,6 +12,8 @@ afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals()});
 beforeEach(()=>{
 	vi.stubEnv('SUPABASE_URL','');
 	vi.stubEnv('SUPABASE_SECRET_KEY','');
+	vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','');
+	vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL','');
 	vi.stubEnv('KYC_SUPABASE_SECRET_KEY','');
 });
 
@@ -106,19 +108,24 @@ describe('private Storage ownership and upload validation',()=>{
 		expect(headers.get('authorization')).toBe(`Bearer ${serviceRoleJwt}`);
 	});
 
-	it('fails fast when a new Supabase secret key is configured without a Storage Authorization JWT',async()=>{
-		vi.stubEnv('SUPABASE_URL','https://secret-key-storage.example.test');
+	it('uploads with a server-only secret key and public URL fallback without a legacy JWT',async()=>{
+		vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL','https://secret-key-storage-fallback.example.test/');
 		vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_storage-key');
-		const fetchMock=vi.fn();
+		const fetchMock=vi.fn(async(input:RequestInfo|URL,_init?:RequestInit)=>{
+			if(String(input).endsWith('/storage/v1/bucket/profile-avatars'))return new Response(JSON.stringify({id:'profile-avatars',public:false}),{status:200});
+			return new Response('{}',{status:200});
+		});
 		vi.stubGlobal('fetch',fetchMock);
 		const avatarKey=createPrivateObjectKey('avatar',owner,'image/webp');
 
-		await expect(uploadPrivateObject('avatar',owner,avatarKey,Buffer.from('webp'),'image/webp'))
-			.rejects.toMatchObject({
-				status:503,
-				message:expect.stringContaining('legacy service_role JWT'),
-			});
-		expect(fetchMock).not.toHaveBeenCalled();
+		await uploadPrivateObject('avatar',owner,avatarKey,Buffer.from('webp'),'image/webp');
+
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		for(const [,init] of fetchMock.mock.calls){
+			const headers=new Headers(init?.headers);
+			expect(headers.get('apikey')).toBe('sb_secret_storage-key');
+			expect(headers.get('authorization')).toBeNull();
+		}
 	});
 
 	it('refuses to create a missing avatar bucket during an upload request',async()=>{
@@ -317,7 +324,7 @@ describe('private Storage ownership and upload validation',()=>{
 		await expect(createPrivateSignedUrl('kyc',owner,key,301)).rejects.toMatchObject({status:400});
 	});
 
-	it('fails closed without server credentials instead of using a public URL',async()=>{
+	it('requires an elevated server key even when the public URL is available',async()=>{
 		vi.stubEnv('SUPABASE_URL','');
 		vi.stubEnv('SUPABASE_SECRET_KEY','');
 		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','');
@@ -325,7 +332,7 @@ describe('private Storage ownership and upload validation',()=>{
 		await expect(uploadPrivateObject('kyc',owner,key,Buffer.from('%PDF-'), 'application/pdf'))
 			.rejects.toMatchObject({
 				status:503,
-				message:expect.stringContaining('Set SUPABASE_URL and a valid SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY'),
+				message:expect.stringContaining('valid server-only SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY'),
 			} satisfies Partial<PrivateStorageError>);
 	});
 

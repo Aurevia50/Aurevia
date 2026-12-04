@@ -22,9 +22,10 @@ describe('canonical environment configuration',()=>{
     NEXTAUTH_SECRET:'test-secret-that-is-long-enough-for-auth',
     NEXTAUTH_URL:'https://app.example.invalid',
     NEXT_PUBLIC_APP_URL:'https://app.example.invalid',
+    SUPABASE_URL:'https://project.supabase.co',
     NEXT_PUBLIC_SUPABASE_URL:'https://project.supabase.co',
     NEXT_PUBLIC_SUPABASE_ANON_KEY:'sb_publishable_public-anon-key',
-    SUPABASE_SERVICE_ROLE_KEY:'private-service-key',
+    SUPABASE_SERVICE_ROLE_KEY:legacyServiceRoleJwt,
   };
 
   it('validates required server configuration without exposing secret values',()=>{
@@ -35,7 +36,7 @@ describe('canonical environment configuration',()=>{
     expect(config.auth.secret).toBe('test-secret-that-is-long-enough-for-auth');
     expect(config.database.directUrl).toContain('example.invalid');
     expect(validation).toEqual([]);
-    expect(JSON.stringify(getPublicConfiguration(source))).not.toContain('private-service-key');
+    expect(JSON.stringify(getPublicConfiguration(source))).not.toContain(legacyServiceRoleJwt);
   });
 
   it('accepts only known secure Frankfurter API base URLs',()=>{
@@ -202,7 +203,7 @@ describe('canonical environment configuration',()=>{
     expect(config.kycStorage.storageAuthorizationKey).toBe(legacyServiceRoleJwt);
   });
 
-  it('does not treat a new Supabase secret API key as a Storage Authorization JWT',()=>{
+  it('accepts a server-only Supabase secret for private Storage without a legacy JWT',()=>{
     const config=getServerConfiguration({
       SUPABASE_URL:'https://project.supabase.co',
       SUPABASE_SECRET_KEY:'sb_secret_main-key',
@@ -211,13 +212,24 @@ describe('canonical environment configuration',()=>{
     });
 
     expect(config.supabase.storageAuthorizationKey).toBe('');
-    expect(configurationSummary(config).supabaseConfigured).toBe(false);
+    expect(config.supabase.serviceRoleKey).toBe('sb_secret_main-key');
+    expect(configurationSummary(config).supabaseConfigured).toBe(true);
     expect(config.kycStorage).toMatchObject({
       configured:false,
       storageAuthorizationKey:'',
       serviceKeyType:'secret',
       missingConfiguration:['KYC_SUPABASE_SERVICE_ROLE_KEY must contain a legacy service_role JWT for Storage Authorization'],
     });
+  });
+
+  it('uses the public Supabase URL as a safe fallback for server-side Storage',()=>{
+    const config=getServerConfiguration({
+      NEXT_PUBLIC_SUPABASE_URL:'https://project.supabase.co/',
+      SUPABASE_SECRET_KEY:'sb_secret_main-key',
+    });
+
+    expect(config.supabase.url).toBe('https://project.supabase.co');
+    expect(configurationSummary(config).supabaseConfigured).toBe(true);
   });
 
   it('keeps Akedly credentials server-side and reports only whether the set is complete',()=>{

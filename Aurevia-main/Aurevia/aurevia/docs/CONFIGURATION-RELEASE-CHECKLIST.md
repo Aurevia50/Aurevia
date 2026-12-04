@@ -22,7 +22,7 @@
 
 ## Required manual actions
 
-1. In the main Supabase project's server environment, add its modern secret key as server-only `SUPABASE_SECRET_KEY` and its legacy `service_role` JWT as `SUPABASE_SERVICE_ROLE_KEY` for Storage Authorization. Do not put an anon key in the service-role variable.
+1. In the main Supabase project's server environment, set its project URL as `SUPABASE_URL` and its modern secret key as server-only `SUPABASE_SECRET_KEY` (or use the legacy `SUPABASE_SERVICE_ROLE_KEY`). Never expose either elevated key to the browser or put a publishable/anon key in a service-role variable.
 2. Obtain credentials for a genuinely separate KYC project. Set that project's root URL in `KYC_SUPABASE_URL`, its modern secret key in `KYC_SUPABASE_SECRET_KEY`, and its matching legacy `service_role` JWT in `KYC_SUPABASE_SERVICE_ROLE_KEY`. KYC remains disabled for Storage until those settings are verified.
 3. After the matching elevated credentials are configured, verify that all seven main buckets and the separate project's `kyc-evidence` bucket exist and remain private, then run authorized isolated upload, retrieval, replacement, signed-URL, deletion, unauthorized-access, and KYC review tests. No production bucket or permission was changed during this check.
 4. Replace `BREVO_API_KEY` with a valid transactional-email API key in the deployment environment. If SMTP is the fallback, add the correct `SMTP_USER`, verify the full SMTP credential set, and run a test only to an authorized recipient.

@@ -246,19 +246,26 @@ describe('retired Akedly integration',()=>{
 				expect(result.detail).toContain('"client-stories" must exist and remain private');
 			});
 
-			it('explains that a new secret key alone cannot authorize Storage requests',async()=>{
+			it('checks private Storage with a server-only secret key and no legacy JWT',async()=>{
 				vi.stubEnv('SUPABASE_URL','https://main-storage.example.test');
 				vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_storage-key');
 				vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','');
-				const fetcher=vi.fn();
+				const fetcher=vi.fn(async(input:RequestInfo|URL,_init?:RequestInit)=>{
+					const bucket=decodeURIComponent(String(input).split('/').at(-1)||'');
+					return new Response(JSON.stringify({id:bucket,public:false}),{status:200});
+				});
 				vi.stubGlobal('fetch',fetcher);
 
 				const result=await checkIntegration('supabase_storage');
 
-				expect(result.status).toBe('CONFIGURATION_REQUIRED');
-				expect(result.detail).toContain('legacy service_role JWT');
+				expect(result.status).toBe('CONNECTED');
 				expect(JSON.stringify(result)).not.toContain('sb_secret_storage-key');
-				expect(fetcher).not.toHaveBeenCalled();
+				expect(fetcher).toHaveBeenCalled();
+				for(const [,init] of fetcher.mock.calls){
+					const headers=new Headers(init?.headers);
+					expect(headers.get('apikey')).toBe('sb_secret_storage-key');
+					expect(headers.get('authorization')).toBeNull();
+				}
 			});
 		});
 	});

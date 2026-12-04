@@ -250,7 +250,7 @@ export function getServerConfiguration(source: EnvironmentSource = process.env):
   const databaseUrl = cleanUrl(env('DATABASE_URL', source));
   const directUrl = cleanUrl(env('DIRECT_URL', source));
   const appUrl = cleanUrl(env('NEXT_PUBLIC_APP_URL', source) || env('NEXTAUTH_URL', source) || env('RENDER_EXTERNAL_URL', source));
-  const supabaseUrl = cleanUrl(env('SUPABASE_URL', source));
+  const supabaseUrl = cleanUrl(env('SUPABASE_URL', source) || env('NEXT_PUBLIC_SUPABASE_URL', source));
   const kycSupabaseUrl = cleanUrl(env('KYC_SUPABASE_URL', source));
   const brevoApiKey=env('BREVO_API_KEY',source);
   const brevoSenderEmail=env('BREVO_SENDER_EMAIL',source);
@@ -469,10 +469,9 @@ export function validateServerConfiguration(config: ServerConfiguration): string
   const databaseTarget = getDatabaseTarget(config.database.url);
   const directTarget = getDatabaseTarget(config.database.directUrl);
   if(databaseTarget && directTarget && databaseTarget !== directTarget) issues.push('DATABASE_URL and DIRECT_URL must target the same database');
-  if(config.supabase.url&&!validSupabaseProjectUrl(config.supabase.url))issues.push('SUPABASE_URL must be an absolute HTTPS project URL without a path, credentials, query, or fragment');
+  if(config.supabase.url&&!validSupabaseProjectUrl(config.supabase.url))issues.push('SUPABASE_URL or NEXT_PUBLIC_SUPABASE_URL must be an absolute HTTPS project URL without a path, credentials, query, or fragment');
   if(config.kycStorage.url&&!validSupabaseProjectUrl(config.kycStorage.url))issues.push('KYC_SUPABASE_URL must be an absolute HTTPS project URL without a path, credentials, query, or fragment');
   if(config.supabase.url&&!config.supabase.serviceRoleKey)issues.push('Configure SUPABASE_SECRET_KEY with an sb_secret key or SUPABASE_SERVICE_ROLE_KEY with a legacy service_role JWT');
-  if(config.supabase.serviceRoleKey&&!config.supabase.storageAuthorizationKey)issues.push('SUPABASE_SERVICE_ROLE_KEY must contain a legacy service_role JWT for private Storage Authorization');
   if(config.kycStorage.url&&!config.kycStorage.serviceRoleKey)issues.push('Configure KYC_SUPABASE_SECRET_KEY with an sb_secret key or KYC_SUPABASE_SERVICE_ROLE_KEY with a legacy service_role JWT');
   if(config.kycStorage.serviceRoleKey&&!config.kycStorage.storageAuthorizationKey)issues.push('KYC_SUPABASE_SERVICE_ROLE_KEY must contain a legacy service_role JWT for private Storage Authorization');
   if(!config.auth.secret) issues.push('NEXTAUTH_SECRET is missing');
@@ -498,7 +497,7 @@ export function configurationSummary(config: ServerConfiguration) {
     databaseTarget: config.database.target || 'not confirmed',
     databaseConfigured: Boolean(config.database.url && config.database.directUrl),
     authConfigured: Boolean(config.auth.secret && config.auth.url),
-    supabaseConfigured: Boolean(config.supabase.url && config.supabase.serviceRoleKey && config.supabase.storageAuthorizationKey),
+    supabaseConfigured: Boolean(config.supabase.url && config.supabase.serviceRoleKey),
     kycStorage: {
       configured: config.kycStorage.configured,
       bucket: config.kycStorage.bucket,

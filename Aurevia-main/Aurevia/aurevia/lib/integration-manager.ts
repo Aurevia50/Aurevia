@@ -89,9 +89,8 @@ async function checkSupabaseAuth(){
 
 async function checkSupabaseStorage(){
 	const config=getServerConfiguration().supabase;
-	if(!config.url)return item('supabase_storage','Supabase Storage','NOT_CONFIGURED','SUPABASE_URL is missing.','Private KYC and receipt file storage');
+	if(!config.url)return item('supabase_storage','Supabase Storage','NOT_CONFIGURED','SUPABASE_URL or NEXT_PUBLIC_SUPABASE_URL is missing.','Private KYC and receipt file storage');
 	if(config.serviceKeyType==='invalid')return item('supabase_storage','Supabase Storage','CONFIGURATION_REQUIRED','Set SUPABASE_SECRET_KEY to an sb_secret key or SUPABASE_SERVICE_ROLE_KEY to a legacy service_role JWT.','Private KYC, receipts, and user-uploaded file storage');
-	if(!config.storageAuthorizationKey)return item('supabase_storage','Supabase Storage','CONFIGURATION_REQUIRED','Private Storage requires SUPABASE_SERVICE_ROLE_KEY to contain a legacy service_role JWT for the Authorization header; an sb_secret API key alone is not sufficient.','Private KYC, receipts, and user-uploaded file storage');
 	try{
 		const buckets=getPrivateStorageBucketNames();
 		const checks=await Promise.all(buckets.map(async bucket=>{

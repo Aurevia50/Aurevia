@@ -127,3 +127,22 @@ test('active sessions can be hidden and shown four at a time',async({page})=>{
 	await page.getByRole('button',{name:'Hide active sessions'}).click();
 	await expect(page.locator('.security-session-list')).toHaveCount(0);
 });
+
+test('home account menu has a clear label and opens the account navigation',async({page})=>{
+	const userEmail=process.env.AUREVIA_E2E_USER_EMAIL;
+	const userPassword=process.env.AUREVIA_E2E_USER_PASSWORD;
+	if(!userEmail||!userPassword)throw new Error('The isolated E2E user fixture is unavailable.');
+
+	await page.goto('/login');
+	await page.getByLabel('Email address').fill(userEmail);
+	await page.getByLabel('Password',{exact:true}).fill(userPassword);
+	await page.getByRole('button',{name:'Sign in'}).click();
+	await expect(page).toHaveURL(/\/dashboard(?:[/?#]|$)/);
+	await page.goto('/');
+
+	const menu=page.getByRole('button',{name:'Open account navigation'});
+	await expect(menu).toContainText('Menu');
+	await menu.click();
+	await expect(page.getByRole('dialog',{name:'More'})).toBeVisible();
+	await expect(page.getByRole('button',{name:'Close account navigation'})).toBeVisible();
+});
