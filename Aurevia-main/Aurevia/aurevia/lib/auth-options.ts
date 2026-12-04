@@ -34,6 +34,7 @@ function safeAuditError(error:unknown){
 }
 const AUTH_SESSION_VALIDATION_TIMEOUT_MS=5_000;
 const AUTH_SESSION_DATABASE_GRACE_MS=60_000;
+const AUTH_SESSION_QUERY_COALESCE_TTL_MS=30_000;
 type AuthDatabaseQueryTiming={operation:string;durationMs:number};
 type AuthDatabaseMetrics={waitMs:number;queryCount:number;queries:AuthDatabaseQueryTiming[]};
 type AuthCurrentUser={
@@ -108,8 +109,7 @@ function getSessionValidationRows(userId:string,sessionId:unknown,startedAt:numb
   const existing=pendingAuthSessionValidations.get(key);
   if(existing)return withAuthDatabaseTimeout(()=>existing,'session_state_and_security_validation',startedAt,metrics);
 
-  const pending=withAuthDatabaseTimeout(
-    ()=>db.$queryRaw<AuthSessionValidationRow[]>(Prisma.sql`
+  const pending=db.$queryRaw<AuthSessionValidationRow[]>(Prisma.sql`
       SELECT
         u."id",
         u."name",
@@ -129,17 +129,23 @@ function getSessionValidationRows(userId:string,sessionId:unknown,startedAt:numb
         AND s."expiresAt" > ${new Date()}
       WHERE u."id" = ${userId}
       LIMIT 1
-    `),
-    'session_state_and_security_validation',
-    startedAt,
-    metrics,
-  );
+    `);
   pendingAuthSessionValidations.set(key,pending);
+  const pendingExpiry=setTimeout(()=>{
+    if(pendingAuthSessionValidations.get(key)===pending)pendingAuthSessionValidations.delete(key);
+  },AUTH_SESSION_QUERY_COALESCE_TTL_MS);
+  pendingExpiry.unref();
   void pending.then(
-    ()=>{if(pendingAuthSessionValidations.get(key)===pending)pendingAuthSessionValidations.delete(key)},
-    ()=>{if(pendingAuthSessionValidations.get(key)===pending)pendingAuthSessionValidations.delete(key)},
+    ()=>{
+      clearTimeout(pendingExpiry);
+      if(pendingAuthSessionValidations.get(key)===pending)pendingAuthSessionValidations.delete(key);
+    },
+    ()=>{
+      clearTimeout(pendingExpiry);
+      if(pendingAuthSessionValidations.get(key)===pending)pendingAuthSessionValidations.delete(key);
+    },
   );
-  return pending;
+  return withAuthDatabaseTimeout(()=>pending,'session_state_and_security_validation',startedAt,metrics);
 }
 const credentialUserSelect={
   id:true,

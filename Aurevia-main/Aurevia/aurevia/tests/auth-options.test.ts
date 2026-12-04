@@ -633,7 +633,7 @@ describe('database-backed session validation',()=>{
 		const warning=vi.spyOn(console,'warn').mockImplementation(()=>{});
 
 		try{
-			const validation=jwtCallback()({token:{id:'user-1',role:'USER',sessionId:'opaque-token'}} as never);
+			const validation=jwtCallback()({token:{id:'never-user',role:'USER',sessionId:'never-session'}} as never);
 			await vi.advanceTimersByTimeAsync(5_100);
 			const token=await validation;
 
@@ -644,6 +644,33 @@ describe('database-backed session validation',()=>{
 			}));
 		}finally{
 			warning.mockRestore();
+			vi.useRealTimers();
+		}
+	});
+
+	it('does not duplicate a database query after concurrent callers time out',async()=>{
+		vi.useFakeTimers();
+		let resolveQuery!:(rows:unknown[])=>void;
+		authMocks.queryRaw.mockReturnValue(new Promise<unknown[]>(resolve=>{resolveQuery=resolve}));
+
+		try{
+			const first=jwtCallback()({token:{id:'slow-user',role:'USER',sessionId:'slow-session'}} as never);
+			const second=jwtCallback()({token:{id:'slow-user',role:'USER',sessionId:'slow-session'}} as never);
+			await vi.advanceTimersByTimeAsync(5_100);
+
+			await expect(Promise.all([first,second])).resolves.toEqual([
+				expect.objectContaining({id:''}),
+				expect.objectContaining({id:''}),
+			]);
+			expect(authMocks.queryRaw).toHaveBeenCalledOnce();
+
+			resolveQuery([]);
+			await Promise.resolve();
+			authMocks.queryRaw.mockResolvedValue([]);
+			await jwtCallback()({token:{id:'slow-user',role:'USER',sessionId:'slow-session'}} as never);
+			expect(authMocks.queryRaw).toHaveBeenCalledTimes(2);
+		}finally{
+			resolveQuery?.([]);
 			vi.useRealTimers();
 		}
 	});
