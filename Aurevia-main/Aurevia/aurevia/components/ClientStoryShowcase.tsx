@@ -21,7 +21,11 @@ type ClientStory={
 	quote:string;
 	imageUrl:string|null;
 	rating?:number|null;
-	viewCount?:number;
+	viewCount?:number|null;
+	likeCount?:number|null;
+	commentCount?:number|null;
+	likedByCurrentUser?:boolean|null;
+	interactionsAvailable?:boolean;
 	verifiedClientStory?:boolean;
 	verifiedCustomer?:boolean;
 	externalSource?:string|null;
@@ -78,6 +82,9 @@ export default function ClientStoryShowcase(){
 	},[reducedMotion,stories.length]);
 
 	const current=stories[index]??null;
+	const totalViews=stories.length&&stories.every(story=>typeof story.viewCount==='number')
+		?stories.reduce((total,story)=>total+(story.viewCount||0),0)
+		:null;
 	const move=(direction:-1|1)=>{
 		const swiper=swiperRef.current;
 		if(!swiper||stories.length<2)return;
@@ -94,7 +101,7 @@ export default function ClientStoryShowcase(){
 					<p className="eyebrow">CUSTOMER EXPERIENCES</p>
 					<h2 id="client-stories-heading">Investment testimonials</h2>
 					<p className="section-intro">Published customer experiences, shared with consent.</p>
-					<ClientStoryVerifiedViews/>
+					<ClientStoryVerifiedViews count={totalViews}/>
 				</div>
 				<Link className="text-link" href="/client-stories">View all stories <ArrowUpRight size={14}/></Link>
 			</div>
@@ -135,7 +142,7 @@ export default function ClientStoryShowcase(){
 										<div className="client-story-stage-body">
 											{story.title&&<p className="eyebrow">{story.title}</p>}
 											<ClientStoryRating rating={story.rating} className="client-story-rating client-story-premium-rating"/>
-											<ClientStoryViewCount count={story.viewCount??0} className="client-story-view-count"/>
+											<ClientStoryViewCount count={story.viewCount??null} className="client-story-view-count"/>
 											<blockquote className="client-story-quote whitespace-pre-line break-words">“{story.quote}”</blockquote>
 											<div className="mt-5">
 												<h3 className="font-semibold text-lg">{story.displayName}</h3>

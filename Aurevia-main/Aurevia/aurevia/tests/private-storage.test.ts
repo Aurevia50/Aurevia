@@ -1,10 +1,12 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {createPrivateObjectKey,createPrivateSignedUrl,deletePrivateObject,hasMatchingFileExtension,isPrivateObjectKeyOwnedBy,PrivateStorageError,uploadPrivateObject} from '../lib/private-storage';
+import {createPrivateObjectKey,createPrivateSignedUrl,deletePrivateObject,getPrivateStorageBucketNames,hasMatchingFileExtension,isPrivateObjectKeyOwnedBy,PrivateStorageError,uploadPrivateObject} from '../lib/private-storage';
+import {createKycSupabaseClient} from '../lib/kyc-supabase-client';
 
 vi.mock('server-only',()=>({}));
 
 const owner='user_123';
 const key='user_123/123e4567-e89b-42d3-a456-426614174000.pdf';
+const serviceRoleJwt=`header.${Buffer.from(JSON.stringify({role:'service_role'})).toString('base64url')}.signature`;
 
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals()});
 beforeEach(()=>{
@@ -13,6 +15,13 @@ beforeEach(()=>{
 });
 
 describe('private Storage ownership and upload validation',()=>{
+	it('lists every application bucket that must remain private',()=>{
+		expect(getPrivateStorageBucketNames()).toEqual(expect.arrayContaining([
+			'kyc-documents','profile-avatars','wallet-receipts','support-attachments',
+			'client-stories','stories','tax-documents',
+		]));
+	});
+
 	it('generates user-namespaced opaque keys with a normalized extension',()=>{
 		const generated=createPrivateObjectKey('kyc',owner,'image/jpeg');
 		expect(generated).toMatch(/^kyc-evidence\/user_123\/[0-9a-f-]{36}\.jpg$/);
@@ -29,7 +38,7 @@ describe('private Storage ownership and upload validation',()=>{
 
 	it('uploads stories media only through the private Storage bucket',async()=>{
 		vi.stubEnv('SUPABASE_URL','https://story-storage.example.test');
-		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','server-only-test-key');
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
 		const fetchMock=vi.fn(async(input:RequestInfo|URL)=>{
 			const url=String(input);
 			if(url.endsWith('/storage/v1/bucket/stories'))return new Response(JSON.stringify({id:'stories',public:false}),{status:200});
@@ -42,9 +51,49 @@ describe('private Storage ownership and upload validation',()=>{
 		expect(String(fetchMock.mock.calls[1][0])).toContain('/storage/v1/object/stories/user_123/');
 	});
 
-	it('sends a new Supabase secret key only in the apikey header',async()=>{
+	it('records only sanitized provider details for a rejected upload',async()=>{
+		vi.stubEnv('SUPABASE_URL','https://upload-error-storage.example.test');
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+		const fetchMock=vi.fn(async(input:RequestInfo|URL)=>{
+			if(String(input).endsWith('/storage/v1/bucket/client-stories'))return new Response(JSON.stringify({id:'client-stories',public:false}),{status:200});
+			return new Response(JSON.stringify({error:'Asset Already Exists',message:'do not log this provider response'}),{status:400});
+		});
+		vi.stubGlobal('fetch',fetchMock);
+		const errorLog=vi.spyOn(console,'error').mockImplementation(()=>{});
+		const imageKey=createPrivateObjectKey('clientStory',owner,'image/png');
+
+		try{
+			await expect(uploadPrivateObject('clientStory',owner,imageKey,Buffer.from('image'),'image/png'))
+				.rejects.toMatchObject({status:502,message:expect.stringContaining('HTTP 400')});
+			expect(errorLog).toHaveBeenCalledWith('[private-storage] Upload rejected.',{
+				httpStatus:400,
+				providerCode:'ASSET_ALREADY_EXISTS',
+			});
+			expect(JSON.stringify(errorLog.mock.calls)).not.toContain('do not log this provider response');
+			expect(JSON.stringify(errorLog.mock.calls)).not.toContain(serviceRoleJwt);
+		}finally{errorLog.mockRestore()}
+	});
+
+	it('returns actionable diagnostics for rejected Storage authentication and permissions',async()=>{
+		vi.stubEnv('SUPABASE_URL','https://storage-diagnostics.example.test');
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+		const fetchMock=vi.fn(async()=>new Response('{}',{status:401}));
+		vi.stubGlobal('fetch',fetchMock);
+		const avatarKey=createPrivateObjectKey('avatar',owner,'image/webp');
+
+		await expect(uploadPrivateObject('avatar',owner,avatarKey,Buffer.from('webp'),'image/webp'))
+			.rejects.toMatchObject({status:503,message:expect.stringContaining('project credentials')});
+		expect(fetchMock).toHaveBeenCalledOnce();
+
+		fetchMock.mockResolvedValue(new Response('{}',{status:403}));
+		await expect(uploadPrivateObject('avatar',owner,avatarKey,Buffer.from('webp'),'image/webp'))
+			.rejects.toMatchObject({status:503,message:expect.stringContaining('service-role permissions')});
+	});
+
+	it('uses a new Supabase secret key for apikey and the legacy service-role JWT for Storage Authorization',async()=>{
 		vi.stubEnv('SUPABASE_URL','https://secret-key-storage.example.test');
 		vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_storage-key');
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
 		const fetchMock=vi.fn(async(_input:RequestInfo|URL,_init?:RequestInit)=>new Response(JSON.stringify({id:'profile-avatars',public:false}),{status:200}));
 		vi.stubGlobal('fetch',fetchMock);
 		const avatarKey=createPrivateObjectKey('avatar',owner,'image/webp');
@@ -53,43 +102,46 @@ describe('private Storage ownership and upload validation',()=>{
 
 		const headers=new Headers(fetchMock.mock.calls[0][1]?.headers);
 		expect(headers.get('apikey')).toBe('sb_secret_storage-key');
-		expect(headers.has('authorization')).toBe(false);
+		expect(headers.get('authorization')).toBe(`Bearer ${serviceRoleJwt}`);
 	});
 
-	it('creates a missing avatar bucket as private before uploading',async()=>{
+	it('fails fast when a new Supabase secret key is configured without a Storage Authorization JWT',async()=>{
+		vi.stubEnv('SUPABASE_URL','https://secret-key-storage.example.test');
+		vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_storage-key');
+		const fetchMock=vi.fn();
+		vi.stubGlobal('fetch',fetchMock);
+		const avatarKey=createPrivateObjectKey('avatar',owner,'image/webp');
+
+		await expect(uploadPrivateObject('avatar',owner,avatarKey,Buffer.from('webp'),'image/webp'))
+			.rejects.toMatchObject({
+				status:503,
+				message:expect.stringContaining('legacy service_role JWT'),
+			});
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('refuses to create a missing avatar bucket during an upload request',async()=>{
 		vi.stubEnv('SUPABASE_URL','https://avatar-storage.example.test');
-		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','server-only-test-key');
-		let bucketExists=false;
-		const fetchMock=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+		const fetchMock=vi.fn(async(input:RequestInfo|URL)=>{
 			const url=String(input);
 			if(url.endsWith('/storage/v1/bucket/profile-avatars')){
-				return bucketExists
-					?new Response(JSON.stringify({id:'profile-avatars',public:false}),{status:200})
-					:new Response(JSON.stringify({message:'Bucket not found'}),{status:404});
-			}
-			if(url.endsWith('/storage/v1/bucket')&&init?.method==='POST'){
-				const body=JSON.parse(String(init.body));
-				expect(body).toEqual({id:'profile-avatars',name:'profile-avatars',public:false,file_size_limit:5*1024*1024});
-				const headers=new Headers(init.headers);
-				expect(headers.get('authorization')).toBe('Bearer server-only-test-key');
-				bucketExists=true;
-				return new Response(JSON.stringify({id:'profile-avatars',public:false}),{status:200});
+				return new Response(JSON.stringify({message:'Bucket not found'}),{status:404});
 			}
 			return new Response('{}',{status:200});
 		});
 		vi.stubGlobal('fetch',fetchMock);
 		const avatarKey=createPrivateObjectKey('avatar',owner,'image/webp');
 
-		await uploadPrivateObject('avatar',owner,avatarKey,Buffer.from('webp'),'image/webp');
+		await expect(uploadPrivateObject('avatar',owner,avatarKey,Buffer.from('webp'),'image/webp'))
+			.rejects.toMatchObject({status:503,message:expect.stringContaining('Create it in the configured Supabase project')});
 
-		expect(fetchMock).toHaveBeenCalledTimes(4);
-		expect(fetchMock.mock.calls[1][1]?.method).toBe('POST');
-		expect(String(fetchMock.mock.calls[3][0])).toContain('/storage/v1/object/profile-avatars/user_123/');
+		expect(fetchMock).toHaveBeenCalledOnce();
 	});
 
 	it('never changes an existing public bucket to private',async()=>{
 		vi.stubEnv('SUPABASE_URL','https://public-avatar-storage.example.test');
-		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','server-only-test-key');
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
 		const fetchMock=vi.fn(async()=>new Response(JSON.stringify({id:'profile-avatars',public:true}),{status:200}));
 		vi.stubGlobal('fetch',fetchMock);
 		const avatarKey=createPrivateObjectKey('avatar',owner,'image/webp');
@@ -101,9 +153,10 @@ describe('private Storage ownership and upload validation',()=>{
 
 	it('uploads new KYC evidence only to the dedicated private project and bucket',async()=>{
 		vi.stubEnv('SUPABASE_URL','https://aurevia-main.example.test');
-		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','main-service-key');
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
 		vi.stubEnv('KYC_SUPABASE_URL','https://kyc-upload.example.test');
 		vi.stubEnv('KYC_SUPABASE_SECRET_KEY','sb_secret_kyc-key');
+		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
 		const fetchMock=vi.fn(async(input:RequestInfo|URL,_init?:RequestInit)=>{
 			const url=String(input);
 			if(url.endsWith('/storage/v1/bucket/kyc-evidence'))return new Response(JSON.stringify({id:'kyc-evidence',public:false}),{status:200});
@@ -118,74 +171,71 @@ describe('private Storage ownership and upload validation',()=>{
 		expect(String(fetchMock.mock.calls[0][0])).toBe('https://kyc-upload.example.test/storage/v1/bucket/kyc-evidence');
 		expect(String(fetchMock.mock.calls[1][0])).toContain('https://kyc-upload.example.test/storage/v1/object/kyc-evidence/kyc-evidence/user_123/');
 		const requestHeaders=new Headers(fetchMock.mock.calls[0][1]?.headers);
-		expect(requestHeaders.get('authorization')).toBeNull();
+		expect(requestHeaders.get('authorization')).toBe(`Bearer ${serviceRoleJwt}`);
 		expect(requestHeaders.get('apikey')).toBe('sb_secret_kyc-key');
-		expect(JSON.stringify(fetchMock.mock.calls)).not.toContain('main-service-key');
+		expect(JSON.stringify(fetchMock.mock.calls)).not.toContain(serviceRoleJwt);
 	});
 
-	it('creates a missing KYC evidence bucket as private with the configured file-size limit',async()=>{
+	it('refuses to create a missing KYC bucket during submission',async()=>{
 		vi.stubEnv('KYC_SUPABASE_URL','https://kyc-create.example.test');
-		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY','kyc-service-key');
-		let bucketExists=false;
-		const fetchMock=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+		const fetchMock=vi.fn(async(input:RequestInfo|URL)=>{
 			const url=String(input);
 			if(url.endsWith('/storage/v1/bucket/kyc-evidence')){
-				return bucketExists
-					?new Response(JSON.stringify({id:'kyc-evidence',public:false,file_size_limit:15*1024*1024}),{status:200})
-					:new Response(JSON.stringify({message:'Bucket not found'}),{status:404});
-			}
-			if(url.endsWith('/storage/v1/bucket')&&init?.method==='POST'){
-				expect(JSON.parse(String(init.body))).toEqual({
-					id:'kyc-evidence',
-					name:'kyc-evidence',
-					public:false,
-					file_size_limit:15*1024*1024,
-				});
-				bucketExists=true;
-				return new Response('{}',{status:200});
+				return new Response(JSON.stringify({message:'Bucket not found'}),{status:404});
 			}
 			return new Response('{}',{status:200});
 		});
 		vi.stubGlobal('fetch',fetchMock);
 		const kycKey=createPrivateObjectKey('kyc',owner,'application/pdf');
 
-		await uploadPrivateObject('kyc',owner,kycKey,Buffer.from('%PDF-'),'application/pdf');
+		await expect(uploadPrivateObject('kyc',owner,kycKey,Buffer.from('%PDF-'),'application/pdf'))
+			.rejects.toMatchObject({status:503,message:expect.stringContaining('Create it in the configured Supabase project')});
 
-		expect(fetchMock).toHaveBeenCalledTimes(4);
-		expect(String(fetchMock.mock.calls[3][0])).toContain('/storage/v1/object/kyc-evidence/');
+		expect(fetchMock).toHaveBeenCalledOnce();
 	});
 
-	it('upgrades an undersized private KYC evidence bucket before uploading',async()=>{
+	it('does not alter an undersized KYC bucket and reports the required limit',async()=>{
 		vi.stubEnv('KYC_SUPABASE_URL','https://kyc-upgrade.example.test');
-		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY','kyc-service-key');
-		let fileSizeLimit=10*1024*1024;
-		const fetchMock=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+		const fetchMock=vi.fn(async(input:RequestInfo|URL)=>{
 			const url=String(input);
-			if(url.endsWith('/storage/v1/bucket/kyc-evidence')&&init?.method!=='PATCH'){
-				return new Response(JSON.stringify({id:'kyc-evidence',public:false,file_size_limit:fileSizeLimit}),{status:200});
-			}
-			if(url.endsWith('/storage/v1/bucket/kyc-evidence')&&init?.method==='PATCH'){
-				expect(JSON.parse(String(init.body))).toEqual({file_size_limit:15*1024*1024});
-				fileSizeLimit=15*1024*1024;
-				return new Response('{}',{status:200});
-			}
+			if(url.endsWith('/storage/v1/bucket/kyc-evidence'))return new Response(JSON.stringify({id:'kyc-evidence',public:false,file_size_limit:10*1024*1024}),{status:200});
 			return new Response('{}',{status:200});
 		});
 		vi.stubGlobal('fetch',fetchMock);
 		const kycKey=createPrivateObjectKey('kyc',owner,'application/pdf');
 
-		await uploadPrivateObject('kyc',owner,kycKey,Buffer.from('%PDF-'),'application/pdf');
+		await expect(uploadPrivateObject('kyc',owner,kycKey,Buffer.from('%PDF-'),'application/pdf'))
+			.rejects.toMatchObject({status:503,message:expect.stringContaining('file-size limit below the required')});
 
-		expect(fetchMock.mock.calls[1][1]?.method).toBe('PATCH');
-		expect(fetchMock).toHaveBeenCalledTimes(4);
-		expect(String(fetchMock.mock.calls[3][0])).toContain('/storage/v1/object/kyc-evidence/');
+		expect(fetchMock).toHaveBeenCalledOnce();
+	});
+
+	it('retries bounded temporary KYC Storage read failures without retrying writes',async()=>{
+		vi.stubEnv('KYC_SUPABASE_URL','https://kyc-retry.example.test');
+		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+		const fetchMock=vi.fn()
+			.mockResolvedValueOnce(new Response('{}',{status:503}))
+			.mockResolvedValueOnce(new Response('{}',{status:503}))
+			.mockResolvedValueOnce(new Response('{}',{status:200}));
+		vi.stubGlobal('fetch',fetchMock);
+		const client=createKycSupabaseClient();
+
+		const read=await client.request('bucket/kyc-evidence',{method:'GET'});
+		expect(read.status).toBe(200);
+		expect(fetchMock).toHaveBeenCalledTimes(3);
+
+		fetchMock.mockReset().mockRejectedValue(new Error('temporary network failure'));
+		await expect(client.request('object/kyc-evidence/key',{method:'POST'})).rejects.toThrow('temporary network failure');
+		expect(fetchMock).toHaveBeenCalledOnce();
 	});
 
 	it('retrieves new evidence with a short-lived URL from the dedicated project',async()=>{
 		vi.stubEnv('SUPABASE_URL','https://aurevia-main.example.test');
-		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','main-service-key');
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
 		vi.stubEnv('KYC_SUPABASE_URL','https://aurevia-kyc.example.test');
-		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY','kyc-service-key');
+		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
 		const generated=createPrivateObjectKey('kyc',owner,'application/pdf');
 		const fetchMock=vi.fn(async(input:RequestInfo|URL)=>{
 			const url=String(input);
@@ -203,7 +253,7 @@ describe('private Storage ownership and upload validation',()=>{
 
 	it('refuses to upload KYC evidence when the dedicated bucket is public',async()=>{
 		vi.stubEnv('KYC_SUPABASE_URL','https://kyc-public.example.test');
-		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY','kyc-service-key');
+		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
 		const fetchMock=vi.fn(async()=>new Response(JSON.stringify({id:'kyc-evidence',public:true}),{status:200}));
 		vi.stubGlobal('fetch',fetchMock);
 		const generated=createPrivateObjectKey('kyc',owner,'application/pdf');
@@ -215,9 +265,9 @@ describe('private Storage ownership and upload validation',()=>{
 
 	it('deletes new evidence from the dedicated project while preserving legacy routing',async()=>{
 		vi.stubEnv('SUPABASE_URL','https://aurevia-main.example.test');
-		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','main-service-key');
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
 		vi.stubEnv('KYC_SUPABASE_URL','https://kyc-delete.example.test');
-		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY','kyc-service-key');
+		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
 		const generated=createPrivateObjectKey('kyc',owner,'application/pdf');
 		const fetchMock=vi.fn(async(input:RequestInfo|URL)=>{
 			const url=String(input);
@@ -246,7 +296,7 @@ describe('private Storage ownership and upload validation',()=>{
 
 	it('treats a missing private object as an idempotent deletion success',async()=>{
 		vi.stubEnv('SUPABASE_URL','https://retention-storage.example.test');
-		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','server-only-test-key');
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
 		const fetchMock=vi.fn(async(input:RequestInfo|URL)=>{
 			if(String(input).endsWith('/storage/v1/bucket/kyc-documents'))return new Response(JSON.stringify({id:'kyc-documents',public:false}),{status:200});
 			return new Response(null,{status:404});
@@ -274,13 +324,13 @@ describe('private Storage ownership and upload validation',()=>{
 		await expect(uploadPrivateObject('kyc',owner,key,Buffer.from('%PDF-'), 'application/pdf'))
 			.rejects.toMatchObject({
 				status:503,
-				message:expect.stringContaining('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY) in Render'),
+				message:expect.stringContaining('Set SUPABASE_URL and a valid SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY'),
 			} satisfies Partial<PrivateStorageError>);
 	});
 
 	it('does not fall back to the main project when the dedicated KYC configuration is missing',async()=>{
 		vi.stubEnv('SUPABASE_URL','https://aurevia-main.example.test');
-		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','main-service-key');
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
 		vi.stubEnv('KYC_SUPABASE_URL','');
 		vi.stubEnv('KYC_SUPABASE_SECRET_KEY','');
 		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY','');

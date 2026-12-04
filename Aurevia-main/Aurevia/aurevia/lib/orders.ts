@@ -17,7 +17,7 @@ export type PlaceOrderInput={instrumentId:string;side:OrderSide;type:OrderType;q
 export type ValidatedExecutionQuote={price:number;updatedAt:string};
 
 /** Resolve a fresh quote for Aurevia's internal simulated execution. */
-export async function resolveExecutionQuote(symbol:string):Promise<ValidatedExecutionQuote>{
+export async function resolveExecutionQuote(symbol:string,side?:OrderSide):Promise<ValidatedExecutionQuote>{
  const asset=getMarketAssetForTradingSymbol(symbol);
  if(!asset)throw new Error('MARKET_QUOTE_UNAVAILABLE');
  const configuration=getServerConfiguration();
@@ -30,8 +30,9 @@ export async function resolveExecutionQuote(symbol:string):Promise<ValidatedExec
  if(!isRealOrderQuoteSource(quote.source))throw new Error('MARKET_QUOTE_UNAVAILABLE');
  if(quote.isStale)throw new Error('MARKET_QUOTE_UNAVAILABLE');
  assertFreshQuote(quote.updatedAt);
- if(!Number.isFinite(quote.price)||quote.price<=0)throw new Error('MARKET_QUOTE_UNAVAILABLE');
- return {price:quote.price,updatedAt:quote.updatedAt};
+ const price=side===OrderSide.BUY?quote.ask:side===OrderSide.SELL?quote.bid:quote.price;
+ if(!Number.isFinite(price)||price===null||price===undefined||price<=0)throw new Error('MARKET_QUOTE_UNAVAILABLE');
+ return {price,updatedAt:quote.updatedAt};
 }
 
 function executable(type:OrderType,side:OrderSide,market:number,price?:number,stopPrice?:number){
@@ -257,7 +258,7 @@ export async function placeRealOrder(userId:string,input:PlaceOrderInput,idempot
  assertFreshQuote(input.observedAt);
  const instrumentForQuote=await db.instrument.findUnique({where:{id:input.instrumentId},select:{symbol:true}});
  if(!instrumentForQuote)throw new Error('INSTRUMENT_UNAVAILABLE');
- const quote=options.validatedQuote??await resolveExecutionQuote(instrumentForQuote.symbol);
+ const quote=options.validatedQuote??await resolveExecutionQuote(instrumentForQuote.symbol,input.side);
  assertFreshQuote(quote.updatedAt);
  if(options.requireExpectedPriceMatch){
   if(!new Prisma.Decimal(input.expectedPrice).equals(new Prisma.Decimal(quote.price)))throw new Error('STALE_MARKET_QUOTE');
@@ -352,7 +353,7 @@ export async function closeSimulatedPositionTx(tx:Prisma.TransactionClient,userI
    if(previousRealClose.userId!==userId||previousRealClose.accountMode!==AccountMode.REAL||previousRealClose.providerName)throw new Error('IDEMPOTENCY_KEY_REUSED');
    return tx.position.findUniqueOrThrow({where:{id:positionId}});
   }
-  const quote=validatedQuote??await resolveExecutionQuote(position.instrument.symbol);
+  const quote=validatedQuote??await resolveExecutionQuote(position.instrument.symbol,OrderSide.SELL);
   const settlementCurrency=(position.settlementCurrency||position.instrument.quoteAsset).trim().toUpperCase();
   const closingOrder=await tx.order.create({data:{
    userId,instrumentId:position.instrumentId,accountMode:AccountMode.REAL,side:OrderSide.SELL,type:OrderType.MARKET,
@@ -469,7 +470,7 @@ export async function processOpenOrders(){
    let quoteTimestamp:string|undefined;
    if(o.accountMode===AccountMode.REAL){
     try{
-     const quote=await resolveExecutionQuote(o.instrument.symbol);
+     const quote=await resolveExecutionQuote(o.instrument.symbol,o.side);
      p=quote.price;
      quoteTimestamp=quote.updatedAt;
     }catch{

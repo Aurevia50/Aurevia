@@ -8,8 +8,11 @@ import {
   validateServerConfiguration,
 } from '../lib/config/env';
 import {resolveRenderApplicationUrls} from '../lib/config/render-urls';
+import {classifySupabaseApiKey,supabaseApiKeyHeaders} from '../lib/supabase-api-key-headers';
 
 afterEach(()=>vi.unstubAllEnvs());
+
+const legacyServiceRoleJwt=`header.${Buffer.from(JSON.stringify({role:'service_role'})).toString('base64url')}.signature`;
 
 describe('canonical environment configuration',()=>{
   const source: Record<string,string|undefined> = {
@@ -126,22 +129,39 @@ describe('canonical environment configuration',()=>{
     expect(getServerConfiguration({NEXT_PUBLIC_SUPABASE_ANON_KEY:serviceRoleJwt}).supabase.anonymousKey).toBe('');
   });
 
+  it('distinguishes modern API keys from legacy JWTs and preserves user authorization',()=>{
+    const anonJwt=`header.${Buffer.from(JSON.stringify({role:'anon'})).toString('base64url')}.signature`;
+    const serviceJwt=`header.${Buffer.from(JSON.stringify({role:'service_role'})).toString('base64url')}.signature`;
+    expect(classifySupabaseApiKey('sb_publishable_public-key')).toBe('publishable');
+    expect(classifySupabaseApiKey('sb_secret_private-key')).toBe('secret');
+    expect(classifySupabaseApiKey(anonJwt)).toBe('legacy-anon-jwt');
+    expect(classifySupabaseApiKey(serviceJwt)).toBe('legacy-service-role-jwt');
+    expect(classifySupabaseApiKey('not-a-jwt')).toBe('invalid');
+
+    const headers=supabaseApiKeyHeaders('sb_publishable_public-key',{Authorization:'Bearer user-access-token'});
+    expect(headers.get('apikey')).toBe('sb_publishable_public-key');
+    expect(headers.get('authorization')).toBe('Bearer user-access-token');
+    expect(supabaseApiKeyHeaders(anonJwt,{Authorization:'Bearer user-access-token'}).get('authorization')).toBe('Bearer user-access-token');
+    expect(supabaseApiKeyHeaders(serviceJwt).get('authorization')).toBe(`Bearer ${serviceJwt}`);
+  });
+
   it('reads the dedicated KYC storage variables and reports missing names without secrets',()=>{
     const config=getServerConfiguration({
       KYC_SUPABASE_URL:'https://kyc-project.example.test',
-      KYC_SUPABASE_SERVICE_ROLE_KEY:'private-kyc-service-key',
+      KYC_SUPABASE_SERVICE_ROLE_KEY:legacyServiceRoleJwt,
     });
     const summary=configurationSummary(config);
 
     expect(config.kycStorage).toMatchObject({
       url:'https://kyc-project.example.test',
-      serviceRoleKey:'private-kyc-service-key',
+      serviceRoleKey:legacyServiceRoleJwt,
+      storageAuthorizationKey:legacyServiceRoleJwt,
       bucket:'kyc-evidence',
       configured:true,
       missingConfiguration:[],
     });
     expect(summary.kycStorage).toEqual({configured:true,bucket:'kyc-evidence',missingConfiguration:[]});
-    expect(JSON.stringify(summary)).not.toContain('private-kyc-service-key');
+    expect(JSON.stringify(summary)).not.toContain(legacyServiceRoleJwt);
     expect(JSON.stringify(getPublicConfiguration({
       KYC_SUPABASE_URL:'https://kyc-project.example.test',
       KYC_SUPABASE_SERVICE_ROLE_KEY:'private-kyc-service-key',
@@ -150,21 +170,41 @@ describe('canonical environment configuration',()=>{
     expect(configurationSummary(getServerConfiguration({})).kycStorage).toEqual({
       configured:false,
       bucket:'kyc-evidence',
-      missingConfiguration:['KYC_SUPABASE_URL','KYC_SUPABASE_SECRET_KEY or KYC_SUPABASE_SERVICE_ROLE_KEY'],
+      missingConfiguration:['KYC_SUPABASE_URL','KYC_SUPABASE_SECRET_KEY must be an sb_secret key or KYC_SUPABASE_SERVICE_ROLE_KEY must be a legacy service_role JWT'],
     });
   });
 
   it('prefers new Supabase secret-key environment names while retaining legacy names',()=>{
     const config=getServerConfiguration({
       SUPABASE_SECRET_KEY:'sb_secret_main-key',
-      SUPABASE_SERVICE_ROLE_KEY:'legacy-main-key',
+      SUPABASE_SERVICE_ROLE_KEY:legacyServiceRoleJwt,
       KYC_SUPABASE_URL:'https://kyc-project.example.test',
       KYC_SUPABASE_SECRET_KEY:'sb_secret_kyc-key',
-      KYC_SUPABASE_SERVICE_ROLE_KEY:'legacy-kyc-key',
+      KYC_SUPABASE_SERVICE_ROLE_KEY:legacyServiceRoleJwt,
     });
 
     expect(config.supabase.serviceRoleKey).toBe('sb_secret_main-key');
+    expect(config.supabase.storageAuthorizationKey).toBe(legacyServiceRoleJwt);
     expect(config.kycStorage.serviceRoleKey).toBe('sb_secret_kyc-key');
+    expect(config.kycStorage.storageAuthorizationKey).toBe(legacyServiceRoleJwt);
+  });
+
+  it('does not treat a new Supabase secret API key as a Storage Authorization JWT',()=>{
+    const config=getServerConfiguration({
+      SUPABASE_URL:'https://project.supabase.co',
+      SUPABASE_SECRET_KEY:'sb_secret_main-key',
+      KYC_SUPABASE_URL:'https://kyc-project.example.test',
+      KYC_SUPABASE_SECRET_KEY:'sb_secret_kyc-key',
+    });
+
+    expect(config.supabase.storageAuthorizationKey).toBe('');
+    expect(configurationSummary(config).supabaseConfigured).toBe(false);
+    expect(config.kycStorage).toMatchObject({
+      configured:false,
+      storageAuthorizationKey:'',
+      serviceKeyType:'secret',
+      missingConfiguration:['KYC_SUPABASE_SERVICE_ROLE_KEY must contain a legacy service_role JWT for Storage Authorization'],
+    });
   });
 
   it('keeps Akedly credentials server-side and reports only whether the set is complete',()=>{

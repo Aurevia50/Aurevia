@@ -102,7 +102,7 @@ export default function HomePage(){
 				}} onPointerLeave={event=>{
 					event.currentTarget.style.setProperty('--pointer-x','0deg');
 					event.currentTarget.style.setProperty('--pointer-y','0deg');
-				}}><div className="home-market-depth" aria-hidden="true"><HomeDepthScene/></div><HomeMarketPreview/><div className="hero-caption"><span>{translate('marketView')}</span></div></div>
+				}}><Image className="home-hero-art" src="/aurevia-hero.svg" alt="Abstract Aurevia global finance and secure digital banking ecosystem" width={900} height={620} priority/><div className="home-market-depth" aria-hidden="true"><HomeDepthScene/></div><HomeMarketPreview/><div className="hero-caption"><span>{translate('marketView')}</span></div></div>
 				<a className="home-scroll-cue" href="#platform"><span>{translate('scrollToExplore')}</span><ChevronDown size={15}/></a>
 			</section>
 

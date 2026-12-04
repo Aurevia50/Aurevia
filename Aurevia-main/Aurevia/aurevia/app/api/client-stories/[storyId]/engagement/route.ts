@@ -5,13 +5,16 @@ import {cookies} from 'next/headers';
 import {getServerSession} from 'next-auth';
 import {authOptions} from '@/lib/auth-options';
 import {db} from '@/lib/db';
+import {distributedRateLimit} from '@/lib/distributed-rate-limit';
+import {trustedProxyClientIp} from '@/lib/request-ip';
 
 const visitorCookie='aurevia_client_story_visitor';
 const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export async function POST(_request:Request,{params}:{params:Promise<{storyId:string}>}){
+export async function POST(request:Request,{params}:{params:Promise<{storyId:string}>}){
 	try{
 		const {storyId}=await params;
+		await distributedRateLimit(`client-story-view-ip:${trustedProxyClientIp(request)||'unknown'}`,120,60_000);
 		const session=await getServerSession(authOptions);
 		const userId=session?.user?.role==='USER'?session.user.id:null;
 		const story=await db.clientStory.findFirst({
@@ -38,6 +41,9 @@ export async function POST(_request:Request,{params}:{params:Promise<{storyId:st
 		if(!userId&&visitorId!==existing)response.cookies.set(visitorCookie,visitorId,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/',maxAge:31536000});
 		return response;
 	}catch(error){
+		if(error instanceof Error&&error.message==='RATE_LIMITED'){
+			return NextResponse.json({error:'Testimonial views are temporarily limited.'},{status:429,headers:{'Cache-Control':'no-store'}});
+		}
 		console.error('Client story view could not be recorded.',error instanceof Error?error.name:'UnknownError');
 		return NextResponse.json({error:'Unable to record testimonial view.'},{status:503,headers:{'Cache-Control':'no-store'}});
 	}

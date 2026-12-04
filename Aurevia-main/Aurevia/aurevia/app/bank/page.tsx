@@ -104,14 +104,14 @@ export default function AureviaBankPage(){
 			{notice&&<p className="card mt-4 border border-profit/30 p-4 text-sm text-profit" role="status">{notice}</p>}
 
 			<section className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="REAL account summary">
-				<article className="card p-5"><span className="text-xs muted">AVAILABLE REAL BALANCE</span><p className="mt-2 text-2xl font-semibold">{loading? '—':money(summary?.available)}</p><small className="muted">Authoritative ledger-derived funds</small></article>
+				<article className="card p-5"><span className="text-xs muted">AVAILABLE REAL WALLET BALANCE</span><p className="mt-2 text-2xl font-semibold">{loading? '—':money(summary?.available)}</p><small className="muted">Internal Aurevia ledger balance</small></article>
 				<article className="card p-5"><span className="text-xs muted">RESERVED</span><p className="mt-2 text-2xl font-semibold">{loading?'—':money(summary?.reserved)}</p><small className="muted">Includes pending withdrawals and open-order collateral</small></article>
 				<article className="card p-5"><span className="text-xs muted">TOTAL CREDITED</span><p className="mt-2 text-2xl font-semibold">{loading?'—':money(summary?.totalCredited)}</p></article>
 				<article className="card p-5"><span className="text-xs muted">TOTAL DEBITED</span><p className="mt-2 text-2xl font-semibold">{loading?'—':money(summary?.totalDebited)}</p></article>
 			</section>
 
 			<section className="card mt-4 flex flex-wrap items-center justify-between gap-4 p-5" aria-label="Account details">
-				<div><span className="account-kicker">ACCOUNT IDENTIFIER</span><p className="mt-2 font-mono text-lg">{loading?'—':summary?.account.accountIdentifier||'—'}</p><small className="muted">Aurevia account reference for identification and transactions.</small></div>
+				<div><span className="account-kicker">ACCOUNT IDENTIFIER</span><p className="mt-2 font-mono text-lg">{loading?'—':summary?.account.accountIdentifier||'—'}</p><small className="muted">Internal Aurevia reference; this is not an external bank or payment-network account.</small></div>
 				<div className="text-sm"><span className="muted">Account status</span><p className={`mt-1 font-semibold ${summary?.account.status==='ACTIVE'?'text-profit':'text-loss'}`}>{loading?'—':readable(summary?.account.status||'')}</p>{summary?.account.statusReason&&<small className="muted">{summary.account.statusReason}</small>}</div>
 			</section>
 
@@ -129,13 +129,14 @@ export default function AureviaBankPage(){
 						</div>}
 						<button className="btn min-h-11 bg-gold text-black" type="submit" disabled={!canFund||submitting}>{submitting?'Transferring…':'Confirm internal transfer'}</button>
 					</form>}
-					<p className="mt-4 flex items-start gap-2 text-xs muted"><ShieldCheck size={15} className="mt-0.5 shrink-0"/> Card balances are available for external payments and ATM withdrawals, subject to applicable limits and approval.</p>
+					<p className="mt-4 flex items-start gap-2 text-xs muted"><ShieldCheck size={15} className="mt-0.5 shrink-0"/> Card balances are internal Aurevia records only. External purchases and ATM withdrawals are not supported.</p>
 				</div>
 
 				<div className="card p-5">
 					<div className="flex items-start gap-3"><span className="rounded-xl bg-white/5 p-2"><ShieldCheck size={19}/></span><div><h2 className="text-lg font-semibold">Financial Disclosures</h2></div></div>
 					<ul className="mt-5 space-y-3 text-sm muted">
 						<li>REAL account transactions are based on verified wallet balances.</li>
+						<li>This internal ledger does not connect to external bank or payment rails.</li>
 						<li>Investment returns are not guaranteed.</li>
 						<li>Withdrawal approval is subject to the applicable settlement process.</li>
 						<li>Deposits and funding entries require appropriate verification and approval.</li>
@@ -145,7 +146,7 @@ export default function AureviaBankPage(){
 			</section>
 
 			<section className="card mt-5 p-5" aria-labelledby="bank-transactions-title">
-				<div className="flex flex-wrap items-center justify-between gap-3"><div><span className="account-kicker">ACCOUNT ACTIVITY</span><h2 id="bank-transactions-title" className="mt-1 text-lg font-semibold">Recent ledger transactions</h2></div>
+				<div className="flex flex-wrap items-center justify-between gap-3"><div><span className="account-kicker">ACCOUNT ACTIVITY</span><h2 id="bank-transactions-title" className="mt-1 text-lg font-semibold">Completed internal ledger activity</h2><p className="mt-1 text-xs muted">Pending, rejected, and failed funding requests are listed in Wallet.</p></div>
 					<form className="flex flex-wrap gap-2" onSubmit={applySearch}><input className="input min-w-48" aria-label="Search transaction history" placeholder="Search reference or description" value={searchInput} onChange={event=>setSearchInput(event.target.value)}/><button className="btn bg-white/10" type="submit">Search</button></form>
 				</div>
 				{loading&&!history?<p className="mt-5 muted" role="status">Loading transaction history…</p>:history?.transactions.length?<div className="mt-4 overflow-x-auto"><table className="w-full min-w-[620px] text-left text-sm"><thead><tr className="border-b border-white/10 text-xs muted"><th className="py-3 pr-4">Transaction</th><th className="py-3 pr-4">Reference</th><th className="py-3 pr-4">Date</th><th className="py-3 text-right">Amount</th></tr></thead><tbody>{history.transactions.map(transaction=>{const entry=transaction.entries[0];return <tr key={transaction.id} className="border-b border-white/5"><td className="py-3 pr-4"><b>{transaction.description}</b><span className="mt-1 block text-xs muted">{entry?readable(entry.type):'Ledger'}</span></td><td className="py-3 pr-4 font-mono text-xs">{transaction.reference}</td><td className="py-3 pr-4 muted">{new Date(transaction.createdAt).toLocaleString()}</td><td className={`py-3 text-right font-medium ${entry?.type==='CREDIT'?'text-profit':'text-loss'}`}>{entry?.type==='CREDIT'?'+':'−'}{money(entry?.amount)}</td></tr>})}</tbody></table></div>:<p className="mt-5 rounded-xl border border-white/10 p-4 text-sm muted">{search?'No transactions match this search.':'No REAL wallet transactions have been recorded yet.'}</p>}

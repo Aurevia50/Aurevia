@@ -5,6 +5,8 @@ const mocks=vi.hoisted(()=>({
 	create:vi.fn(),
 	findFirst:vi.fn(),
 	getServerSession:vi.fn(),
+	rateLimit:vi.fn(),
+	clientIp:vi.fn(),
 }));
 
 vi.mock('next/headers',()=>({cookies:vi.fn(async()=>({get:mocks.cookieGet}))}));
@@ -14,6 +16,8 @@ vi.mock('@/lib/db',()=>({db:{
 	clientStory:{findFirst:mocks.findFirst},
 	clientStoryEngagement:{create:mocks.create},
 }}));
+vi.mock('@/lib/distributed-rate-limit',()=>({distributedRateLimit:mocks.rateLimit}));
+vi.mock('@/lib/request-ip',()=>({trustedProxyClientIp:mocks.clientIp}));
 
 import {Prisma} from '@prisma/client';
 import {POST} from '../app/api/client-stories/[storyId]/engagement/route';
@@ -25,6 +29,8 @@ describe('client story view tracking',()=>{
 		mocks.create.mockResolvedValue({});
 		mocks.findFirst.mockResolvedValue({id:'story-1'});
 		mocks.getServerSession.mockResolvedValue(null);
+		mocks.rateLimit.mockResolvedValue(undefined);
+		mocks.clientIp.mockReturnValue('192.0.2.4');
 	});
 
 	afterEach(()=>vi.restoreAllMocks());
@@ -47,6 +53,17 @@ describe('client story view tracking',()=>{
 		const response=await POST(new Request('https://example.test/api/client-stories/missing/engagement',{method:'POST'}),{params:Promise.resolve({storyId:'missing'})});
 
 		expect(response.status).toBe(404);
+		expect(mocks.create).not.toHaveBeenCalled();
+	});
+
+	it('limits public view events by trusted client IP before looking up the story',async()=>{
+		mocks.rateLimit.mockRejectedValueOnce(new Error('RATE_LIMITED'));
+
+		const response=await POST(new Request('https://example.test/api/client-stories/story-1/engagement',{method:'POST'}),{params:Promise.resolve({storyId:'story-1'})});
+
+		expect(response.status).toBe(429);
+		expect(mocks.rateLimit).toHaveBeenCalledWith('client-story-view-ip:192.0.2.4',120,60_000);
+		expect(mocks.findFirst).not.toHaveBeenCalled();
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
 

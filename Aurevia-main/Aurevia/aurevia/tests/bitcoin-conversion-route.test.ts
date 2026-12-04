@@ -58,6 +58,7 @@ describe('REAL simulated Bitcoin conversion route',()=>{
 			finalCurrency:'BTC',priceSource:'Twelve Data',simulated:true,
 		});
 		expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+		expect(mocks.resolveExecutionQuote).toHaveBeenCalledWith('BTC/USD','BUY');
 	});
 
 	it('submits a confirmed internal wallet-funded buy and never invokes an external provider',async()=>{
@@ -86,6 +87,7 @@ describe('REAL simulated Bitcoin conversion route',()=>{
 		const result=await response.json();
 
 		expect(response.status).toBe(201);
+		expect(mocks.resolveExecutionQuote).toHaveBeenCalledWith('BTC/USD','SELL');
 		expect(mocks.placeRealOrder).toHaveBeenCalledWith('user-1',expect.objectContaining({side:'SELL',quantity:0.0025}),idempotencyKey,{requireExpectedPriceMatch:true,validatedQuote:{price:100000,updatedAt:quoteTime}});
 		expect(result).toMatchObject({sourceAsset:'BTC',sourceAmount:'0.0025',destinationAsset:'USD',fee:'0.38',finalAmount:'249.62'});
 	});

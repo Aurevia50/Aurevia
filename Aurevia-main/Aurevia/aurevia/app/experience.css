@@ -247,6 +247,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 .home-hero-note i{display:inline-block;width:3px;height:3px;margin:0 6px 2px;border-radius:50%;background:#748278}
 .note-mark{display:grid;width:23px;height:23px;flex:none;place-items:center;border:1px solid rgba(197,164,107,.35);border-radius:50%;color:var(--color-gold)}
 .home-hero-visual{position:relative;min-width:0;perspective:1200px}
+.home-hero-art{position:absolute;z-index:0;top:-4%;left:-5%;width:110%;height:auto;aspect-ratio:900/620;border:1px solid rgba(197,164,107,.12);border-radius:18px;object-fit:cover;object-position:center;box-shadow:0 32px 90px rgba(0,0,0,.38);opacity:.72;pointer-events:none;mask-image:linear-gradient(90deg,transparent 0%,#000 24%,#000 86%,transparent 100%)}
 .market-stage{position:relative;z-index:1;padding:21px 22px 16px;border:1px solid rgba(218,228,218,.14);border-radius:7px;background:linear-gradient(145deg,rgba(25,43,33,.72),rgba(11,22,16,.78));box-shadow:0 36px 100px rgba(0,0,0,.38),inset 0 1px rgba(255,255,255,.055);transform:rotateY(-5deg) rotateX(1deg);transform-style:preserve-3d;backdrop-filter:blur(18px)}
 .market-stage:before{position:absolute;top:-1px;left:18%;width:64%;height:1px;content:"";background:linear-gradient(90deg,transparent,rgba(197,164,107,.65),transparent)}
 .market-stage-top,.market-stage-instrument,.market-stage-footer,.market-pair-list,.market-source{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -5513,22 +5514,42 @@ html[data-theme="light"] .user-dashboard-page .stories-section{border-color:#dbe
 .client-stories-page-heading .client-story-verified-views--featured{display:flex;width:fit-content;align-items:center;gap:10px;margin-top:18px;padding:11px 15px;border:1px solid rgba(197,164,107,.3);border-radius:11px;background:rgba(197,164,107,.07);color:#d9bd73;font-size:12px}
 .client-stories-page-heading .client-story-verified-views--featured strong{font-size:22px;letter-spacing:-.03em}
 .client-stories-page-heading .client-story-verified-views--featured span{color:#d8dfd8}
-.client-testimonials-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
-.client-testimonial-card{display:grid;min-width:0;grid-template-columns:minmax(112px,.38fr) minmax(0,1fr);grid-template-rows:auto 1fr auto;align-content:stretch;gap:12px 18px;padding:clamp(16px,2.4vw,22px);border:1px solid rgba(197,164,107,.17);border-radius:14px;background:linear-gradient(155deg,rgba(17,29,22,.96),rgba(8,14,10,.99));box-shadow:0 15px 38px rgba(0,0,0,.2)}
-.client-testimonial-photo{position:relative;grid-column:1;grid-row:1/4;display:grid;min-width:0;min-height:160px;aspect-ratio:4/5;place-items:center;overflow:hidden;border:1px solid rgba(197,164,107,.24);border-radius:11px;background:radial-gradient(ellipse at 50% 30%,rgba(197,164,107,.14),transparent 65%),#101a14}
+.client-testimonials-grid{columns:3 280px;column-gap:18px}
+.client-testimonial-card{display:flex;width:100%;min-width:0;flex-direction:column;break-inside:avoid;margin:0 0 18px;overflow:hidden;border:1px solid rgba(197,164,107,.17);border-radius:14px;background:linear-gradient(155deg,rgba(17,29,22,.96),rgba(8,14,10,.99));box-shadow:0 15px 38px rgba(0,0,0,.2)}
+.client-testimonial-photo{position:relative;display:grid;width:100%;min-width:0;min-height:0;aspect-ratio:4/3;place-items:center;overflow:hidden;border:0;border-radius:0;background:radial-gradient(ellipse at 50% 30%,rgba(197,164,107,.14),transparent 65%),#101a14}
+.client-testimonial-card:nth-child(6n+1) .client-testimonial-photo{aspect-ratio:4/5}
+.client-testimonial-card:nth-child(5n+3) .client-testimonial-photo{aspect-ratio:1/1}
 .client-testimonial-portrait{display:block;object-fit:cover;object-position:center}
 .client-testimonial-monogram{color:#d8e4dc;font-size:clamp(30px,5vw,50px);font-weight:500;letter-spacing:-.05em}
-.client-testimonial-person{grid-column:2;grid-row:1;display:flex;min-width:0;flex-wrap:wrap;align-items:flex-start;gap:8px}
+.client-testimonial-person{display:flex;min-width:0;flex-wrap:wrap;align-items:flex-start;gap:8px;padding:15px 17px 0}
 .client-testimonial-person-copy{min-width:0}
 .client-testimonial-person-copy h2{overflow:hidden;color:#f0f2ec;font-size:13px;font-weight:650;text-overflow:ellipsis;white-space:nowrap}
 .client-testimonial-person-copy p{margin-top:4px;color:#99a69c;font-size:10px}
 .client-testimonial-badge{display:inline-flex;flex:none;align-items:center;gap:5px;margin-left:auto;border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:5px 8px;color:#c0c8c0;font-size:8px;font-weight:650;letter-spacing:.04em}
 .client-testimonial-badge.is-verified{border-color:rgba(197,164,107,.28);background:rgba(197,164,107,.07);color:#e4cf91}
-.client-testimonial-copy{grid-column:2;grid-row:2;display:grid;align-content:start;gap:8px;min-width:0}
+.client-testimonial-copy{display:grid;align-content:start;gap:8px;min-width:0;padding:12px 17px 16px}
 .client-testimonial-copy h3{color:#d9bd73;font-size:10px;font-weight:650;letter-spacing:.08em;text-transform:uppercase}
 .client-testimonial-copy .client-story-rating{margin:0;color:#e3c66e;font-size:13px;letter-spacing:.12em}
 .client-testimonial-copy blockquote{position:relative;padding-left:12px;border-left:2px solid rgba(197,164,107,.55);color:#e5e9e3;font-size:13px;line-height:1.65;white-space:pre-line}
-.client-testimonial-detail{grid-column:2;grid-row:3;margin-top:0;padding-top:10px;border-top:1px solid rgba(255,255,255,.08);color:#d9bd73;font-size:10px}
+.client-testimonial-detail{margin:0 17px;padding:10px 0;border-top:1px solid rgba(255,255,255,.08);color:#d9bd73;font-size:10px}
+.client-story-interactions{margin-top:auto;border-top:1px solid rgba(255,255,255,.08);padding:11px 15px}
+.client-story-interaction-actions{display:flex;flex-wrap:wrap;gap:8px}
+.client-story-like,.client-story-comment-toggle{display:inline-flex;min-height:38px;align-items:center;gap:7px;border:1px solid rgba(197,164,107,.2);border-radius:9px;padding:0 10px;background:rgba(255,255,255,.025);color:#dbe3dc;font-size:11px;text-decoration:none}
+.client-story-like b,.client-story-comment-toggle b{margin-left:2px;color:#d9bd73;font-variant-numeric:tabular-nums}
+.client-story-like.is-liked{border-color:rgba(217,107,112,.36);background:rgba(217,107,112,.08);color:#f0a3a2}
+.client-story-like:disabled,.client-story-comment-toggle:disabled{opacity:.55}
+.client-story-like:focus-visible,.client-story-comment-toggle:focus-visible,.client-story-comment-form button:focus-visible{outline:2px solid #c5a46b;outline-offset:2px}
+.client-story-comments{display:grid;gap:10px;margin-top:12px}
+.client-story-comment{border-left:2px solid rgba(197,164,107,.4);padding:2px 0 2px 10px}
+.client-story-comment>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;color:#d4ded6;font-size:10px}
+.client-story-comment time,.client-story-comments-empty{color:#97a59a;font-size:10px}
+.client-story-comment>p{margin-top:5px;color:#dce4dd;font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.client-story-comment-form{display:grid;gap:8px}
+.client-story-comment-form textarea{min-height:76px;resize:vertical;border:1px solid rgba(197,164,107,.18);border-radius:9px;padding:9px;background:rgba(0,0,0,.2);color:#edf2ed;font:inherit;font-size:12px}
+.client-story-comment-form button{display:inline-flex;min-height:38px;width:max-content;align-items:center;gap:7px;border:1px solid rgba(197,164,107,.28);border-radius:8px;padding:0 11px;background:rgba(197,164,107,.1);color:#e5cf94;font-size:11px;font-weight:650}
+.client-story-comment-form button:disabled{opacity:.5}
+.client-story-interaction-message{margin-top:9px;color:#c9b777;font-size:10px;line-height:1.5}
+.client-story-comments-empty a{color:#d9bd73;text-decoration:underline}
 .client-stories-page .account-panel{border-color:rgba(197,164,107,.18);background:linear-gradient(145deg,#111d16,#0b100d)}
 html[data-theme="light"] .client-stories-page-heading{border-color:#e4e9e4;background:radial-gradient(ellipse at 90% 15%,#f2e8cc,transparent 42%),linear-gradient(145deg,#fff,#f5f8f5)}
 html[data-theme="light"] .client-stories-page-heading h1{color:#173021}
@@ -5537,7 +5558,7 @@ html[data-theme="light"] .client-stories-page-heading .client-story-verified-vie
 html[data-theme="light"] .client-stories-page-heading .client-story-verified-views--featured span{color:#5f6c62}
 html[data-theme="light"] .client-stories-count{border-color:#e1d5b0;color:#725723}
 html[data-theme="light"] .client-testimonial-card{border-color:#e1e6df;background:linear-gradient(155deg,#fff,#f7f9f6);box-shadow:0 15px 38px rgba(20,40,25,.07)}
-html[data-theme="light"] .client-testimonial-photo{border-color:#e1d5b0;background:radial-gradient(ellipse at 50% 30%,#f2e8cc,transparent 65%),#f1f5f1}
+html[data-theme="light"] .client-testimonial-photo{background:radial-gradient(ellipse at 50% 30%,#f2e8cc,transparent 65%),#f1f5f1}
 html[data-theme="light"] .client-testimonial-monogram{color:#405a47}
 html[data-theme="light"] .client-testimonial-person-copy h2{color:#173021}
 html[data-theme="light"] .client-testimonial-person-copy p{color:#617064}
@@ -5545,6 +5566,14 @@ html[data-theme="light"] .client-testimonial-badge{border-color:#dbe4dc;color:#5
 html[data-theme="light"] .client-testimonial-badge.is-verified{border-color:#d9c996;background:#fbf8ee;color:#78612c}
 html[data-theme="light"] .client-testimonial-copy blockquote{color:#304237}
 html[data-theme="light"] .client-testimonial-detail{border-color:#e4e9e4}
+html[data-theme="light"] .client-story-interactions{border-color:#e4e9e4}
+html[data-theme="light"] .client-story-like,html[data-theme="light"] .client-story-comment-toggle{border-color:#e1e6df;background:#f8faf8;color:#344a39}
+html[data-theme="light"] .client-story-like b,html[data-theme="light"] .client-story-comment-toggle b{color:#725723}
+html[data-theme="light"] .client-story-comment>div{color:#304237}
+html[data-theme="light"] .client-story-comment>p{color:#304237}
+html[data-theme="light"] .client-story-comment-form textarea{border-color:#dbe4dc;background:#fff;color:#173021}
+html[data-theme="light"] .client-story-comment-form button{border-color:#d9c996;background:#f8f4e8;color:#725723}
+html[data-theme="light"] .client-story-interaction-message{color:#725723}
 .stories-card-grid{align-items:stretch}
 .story-card{display:flex;min-width:0;flex-direction:column;border-radius:10px}
 .story-card-featured{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(260px,.92fr);align-items:stretch}
@@ -5566,17 +5595,19 @@ html[data-theme="light"] .profile-tier-link{color:#725723}
 	.story-card-featured{grid-column:auto;grid-template-columns:1fr}
 	.story-card-featured .story-card-media{min-height:0;aspect-ratio:16/9}
 	.story-card-featured .story-card-content{padding:16px}
-	.client-testimonials-grid{grid-template-columns:1fr}
+	.client-testimonials-grid{columns:2 250px}
 	.client-stories-page-heading{padding:22px 18px}
-	.client-testimonial-card{grid-template-columns:minmax(88px,96px) minmax(0,1fr);gap:10px 14px;padding:15px}
-	.client-testimonial-photo{grid-row:1;min-height:120px}
-	.client-testimonial-person{gap:7px}
+	.client-testimonial-person{gap:7px;padding:12px 13px 0}
 	.client-testimonial-badge{margin-left:0}
-	.client-testimonial-copy{grid-column:1/-1;grid-row:2}
-	.client-testimonial-detail{grid-column:1/-1;grid-row:3}
+	.client-testimonial-copy{padding:10px 13px 14px}
+	.client-testimonial-detail{margin-inline:13px}
+	.client-story-interactions{padding:10px 12px}
 	.story-viewer-stage.is-video video.story-viewer-media{padding-top:76px}
 	.story-viewer-stage.is-video .story-viewer-copy{padding:12px 35px 16px}
 	.story-viewer-stage.is-video .story-viewer-copy p{max-height:10vh;font-size:11px}
+}
+@media(max-width:600px){
+	.client-testimonials-grid{columns:1}
 }
 
 html,body{background:var(--color-ink);color:var(--color-text-primary)}
@@ -6898,4 +6929,36 @@ body:has(.admin-shell-chrome) main.account-page{padding-top:112px}
 	.settings-app-preference-grid{grid-template-columns:minmax(0,1fr)}
 	.settings-currency-saved{font-size:0}
 	.settings-currency-saved svg{width:13px;height:13px}
+}
+
+/* Portfolio and account preferences: sharpen hierarchy while keeping account data/API behavior unchanged. */
+.portfolio-page .portfolio-hero{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 92% 8%,color-mix(in srgb,var(--theme-accent) 15%,transparent),transparent 38%),radial-gradient(ellipse at 8% 0,color-mix(in srgb,var(--theme-accent) 10%,transparent),transparent 52%),linear-gradient(145deg,var(--theme-surface-elevated),var(--theme-page-secondary))}
+.portfolio-page .portfolio-hero:after{position:absolute;z-index:-1;inset:0;content:"";pointer-events:none;background:linear-gradient(115deg,transparent 58%,color-mix(in srgb,var(--theme-text) 2%,transparent) 58.2%,transparent 58.5%)}
+.portfolio-page .portfolio-summary{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));border-radius:12px}
+.portfolio-page .portfolio-summary>div{transition:background .16s ease}
+.portfolio-page .portfolio-summary>div:hover{background:linear-gradient(145deg,color-mix(in srgb,var(--theme-accent) 8%,var(--theme-surface-elevated)),var(--theme-surface))}
+.portfolio-page .portfolio-summary span{font-size:10px;letter-spacing:.07em}
+.portfolio-page .portfolio-metric b{font-size:clamp(16px,1.7vw,20px)}
+.mobile-settings-page .settings-tabs{border-radius:11px;background:var(--theme-surface)}
+.mobile-settings-page .settings-tabs button{min-height:46px;border-radius:8px;color:var(--theme-text-secondary);transition:background .16s ease,color .16s ease}
+.mobile-settings-page .settings-tabs button:hover,.mobile-settings-page .settings-tabs button.is-active{background:var(--theme-accent-soft);color:var(--theme-text)}
+.mobile-settings-page .settings-tabs button.is-active svg{color:var(--theme-accent)}
+.mobile-settings-page .settings-content>.account-panel,.mobile-settings-page .settings-content>[role=tabpanel] .account-panel{border-color:var(--theme-border);border-radius:12px;background:linear-gradient(145deg,var(--theme-surface-elevated),var(--theme-surface));box-shadow:var(--theme-shadow)}
+.settings-preferences-intro{background:radial-gradient(ellipse at 100% 0,color-mix(in srgb,var(--theme-accent) 11%,transparent),transparent 44%),radial-gradient(ellipse at 0 0,var(--theme-accent-soft),transparent 62%),var(--theme-surface)}
+.settings-preferences .account-panel-title h2,.settings-preferences .account-panel-title h3{font-size:15px}
+.settings-app-preference-field legend b{font-size:11px}
+.settings-app-preference-field legend small,.settings-app-preference-note{font-size:9px}
+.settings-app-preferences .muted{font-size:10px}
+.mobile-settings-page :is(button,a,input,select,textarea):focus-visible{outline:2px solid var(--theme-focus);outline-offset:3px}
+@media(min-width:1024px){
+	.mobile-settings-page .settings-tabs{position:sticky;top:108px;padding:8px}
+	.mobile-settings-page .settings-content{display:grid;gap:14px}
+	.mobile-settings-page .settings-content>.account-panel{margin-top:0}
+}
+@media(max-width:640px){
+	.portfolio-page .portfolio-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+	.portfolio-page .portfolio-hero:after{background:linear-gradient(160deg,transparent 52%,color-mix(in srgb,var(--theme-accent) 5%,transparent))}
+	.mobile-settings-page .settings-tabs button{min-height:42px}
+	.settings-app-preferences .input,.settings-preferences .input{font-size:16px}
+	.settings-preferences-intro{padding:17px}
 }

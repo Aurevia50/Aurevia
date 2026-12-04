@@ -56,24 +56,33 @@ export async function sendEmail(input:{to:string;subject:string;text:string;html
 	async function sendBrevoApi():Promise<EmailDelivery>{
 		if(!config.brevoApiKey||!config.senderEmail||!config.senderName)return {sent:false,provider:'brevo',reason:'not-configured'};
 		try{
-		const response=await fetch('https://api.brevo.com/v3/smtp/email',{
-			method:'POST',
-			headers:{
-				accept:'application/json',
-				'api-key':config.brevoApiKey,
-				'content-type':'application/json',
-			},
-			body:JSON.stringify({
-				sender:{email:config.senderEmail,name:config.senderName},
-				to:[{email:input.to}],
-				subject,
-				textContent:input.text,
-				htmlContent:html,
-			}),
-			signal:AbortSignal.timeout(8_000),
-			redirect:'error',
-			cache:'no-store',
-		});
+		let response:Response|undefined;
+		for(let attempt=0;attempt<2;attempt++){
+			response=await fetch('https://api.brevo.com/v3/smtp/email',{
+				method:'POST',
+				headers:{
+					accept:'application/json',
+					'api-key':config.brevoApiKey,
+					'content-type':'application/json',
+				},
+				body:JSON.stringify({
+					sender:{email:config.senderEmail,name:config.senderName},
+					to:[{email:input.to}],
+					subject,
+					textContent:input.text,
+					htmlContent:html,
+				}),
+				signal:AbortSignal.timeout(8_000),
+				redirect:'error',
+				cache:'no-store',
+			});
+			if(attempt===0&&[500,502,503,504].includes(response.status)){
+				await new Promise(resolve=>setTimeout(resolve,200));
+				continue;
+			}
+			break;
+		}
+		if(!response)throw new Error('Brevo did not return a response.');
 		if(!response.ok){
 			const result=await response.clone().json().catch(()=>null) as unknown;
 			console.error('Brevo transactional email delivery failed.',{

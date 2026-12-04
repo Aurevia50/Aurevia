@@ -293,6 +293,12 @@ enum ClientStoryStatus {
   ARCHIVED
 }
 
+enum ClientStoryCommentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum InvestmentRisk {
   LOW
   MODERATE
@@ -430,6 +436,9 @@ model User {
   securityRecoveryCodes            SecurityRecoveryCode[]
   twoFactorEnrollment              TwoFactorEnrollment?
   clientStories                    ClientStory[]
+  clientStoryComments              ClientStoryComment[]               @relation("ClientStoryCommentAuthor")
+  moderatedClientStoryComments     ClientStoryComment[]               @relation("ClientStoryCommentModerator")
+  clientStoryLikes                 ClientStoryLike[]
   investments                      InvestmentRequest[]
   investmentOpportunityRecipients  InvestmentOpportunityRecipient[]
   portfolioSnapshots               PortfolioSnapshot[]
@@ -1770,6 +1779,8 @@ model ClientStory {
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   engagements          ClientStoryEngagement[]
+  comments             ClientStoryComment[]
+  likes                ClientStoryLike[]
 
   @@index([publicationStatus, createdAt])
   @@index([userId])
@@ -1786,6 +1797,36 @@ model ClientStoryEngagement {
 
   @@unique([storyId, viewerKey, day])
   @@index([storyId, createdAt])
+}
+
+model ClientStoryComment {
+  id            String                   @id @default(cuid())
+  storyId       String
+  story         ClientStory              @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User                     @relation("ClientStoryCommentAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  content       String                   @db.VarChar(1000)
+  status        ClientStoryCommentStatus @default(PENDING)
+  createdAt     DateTime                 @default(now())
+  moderatedAt   DateTime?
+  moderatedById String?
+  moderator     User?                    @relation("ClientStoryCommentModerator", fields: [moderatedById], references: [id], onDelete: SetNull)
+
+  @@index([storyId, status, createdAt])
+  @@index([userId, createdAt])
+}
+
+model ClientStoryLike {
+  id        String      @id @default(cuid())
+  storyId   String
+  story     ClientStory @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime    @default(now())
+
+  @@unique([storyId, userId])
+  @@index([storyId, createdAt])
+  @@index([userId, createdAt])
 }
 
 enum NewsFeedProviderType {

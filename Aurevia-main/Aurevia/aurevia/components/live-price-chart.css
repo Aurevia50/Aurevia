@@ -8,7 +8,7 @@
 	min-width:0;
 	overflow:hidden;
 	border:1px solid var(--chart-line);
-	border-radius:7px;
+	border-radius:12px;
 	background:linear-gradient(180deg,rgba(13,25,17,.92),var(--chart-surface));
 	color:var(--chart-text);
 	font-variant-numeric:tabular-nums;
@@ -16,7 +16,7 @@
 
 .live-chart-wrap .live-chart-canvas{
 	width:100%;
-	height:clamp(280px,42vh,390px);
+	height:clamp(320px,46vh,470px);
 	min-width:0;
 	min-height:280px;
 	background:linear-gradient(180deg,rgba(255,255,255,.012),transparent 30%);
@@ -26,8 +26,8 @@
 	display:flex;
 	flex-wrap:wrap;
 	align-items:center;
-	gap:9px;
-	padding:11px 12px;
+	gap:12px;
+	padding:12px 16px;
 	border-bottom:1px solid var(--chart-line);
 	background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.012));
 }
@@ -55,14 +55,14 @@
 .live-chart-wrap .live-chart-timeframes::-webkit-scrollbar{display:none}
 
 .live-chart-wrap .live-chart-toolbar button{
-	min-height:32px;
+	min-height:36px;
 	padding:0 10px;
 	border:1px solid transparent;
 	border-radius:5px;
 	background:transparent;
 	color:var(--chart-muted);
 	font:inherit;
-	font-size:11px;
+	font-size:12px;
 	font-weight:600;
 	letter-spacing:.015em;
 	cursor:pointer;
@@ -122,8 +122,8 @@
 	display:grid;
 	grid-template-columns:minmax(170px,1.35fr) repeat(4,minmax(85px,1fr));
 	align-items:center;
-	gap:12px;
-	padding:13px 15px;
+	gap:16px;
+	padding:16px 18px;
 	border-bottom:1px solid var(--chart-line);
 	background:rgba(2,8,5,.36);
 }
@@ -377,13 +377,13 @@
 }
 
 @media(max-width:600px){
-	.live-chart-wrap .live-chart-toolbar{gap:6px;padding:8px}
+	.live-chart-wrap .live-chart-toolbar{gap:6px;padding:9px}
 	.live-chart-wrap .live-chart-toolbar button{min-height:32px;padding-inline:8px}
 	.live-chart-wrap .live-chart-data-status{margin-left:0}
 	.live-chart-wrap .live-chart-timeframes{width:100%;justify-content:flex-start}
 	.live-chart-wrap .live-chart-tools{width:100%}
-	.live-chart-wrap .live-chart-canvas{height:clamp(240px,38vh,320px);min-height:240px}
-	.live-chart-market-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;padding:11px}
+	.live-chart-wrap .live-chart-canvas{height:clamp(250px,38vh,340px);min-height:250px}
+	.live-chart-market-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;padding:12px}
 	.live-chart-market-last{grid-column:1/-1}
 	.live-chart-market-last>strong{font-size:22px}
 	.live-chart-market-stat>b{font-size:10px}

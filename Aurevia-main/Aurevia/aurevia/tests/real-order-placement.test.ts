@@ -47,7 +47,7 @@ const instrument=(overrides:Record<string,unknown>={})=>({
 });
 const input=(overrides:Record<string,unknown>={})=>({
 	instrumentId:'instrument-1',side:OrderSide.BUY,type:OrderType.LIMIT,quantity:2,
-	price:90,expectedPrice:100,observedAt:new Date(Date.now()-1_000).toISOString(),...overrides,
+	price:90,expectedPrice:101,observedAt:new Date(Date.now()-1_000).toISOString(),...overrides,
 });
 
 describe('REAL internal wallet-funded order placement',()=>{
@@ -72,6 +72,7 @@ describe('REAL internal wallet-funded order placement',()=>{
 		mocks.notification.mockResolvedValue(undefined);
 		mocks.getQuote.mockImplementation(async()=>({
 			price:selectedInstrument.price.toNumber(),updatedAt:new Date(Date.now()-1_000).toISOString(),
+			bid:selectedInstrument.price.toNumber()-1,ask:selectedInstrument.price.toNumber()+1,
 			source:'Twelve Data',isStale:false,
 		}));
 		mocks.createOrder.mockImplementation(async({data}:{data:Record<string,unknown>})=>({
@@ -92,6 +93,9 @@ describe('REAL internal wallet-funded order placement',()=>{
 		const order=await placeRealOrder('user-1',input(), 'real-order-key-001',{requireExpectedPriceMatch:true});
 
 		expect(order).toMatchObject({id:'order-1',status:OrderStatus.OPEN,settlementCurrency:'USD'});
+		expect(mocks.auditLog).toHaveBeenCalledWith(expect.objectContaining({
+			data:expect.objectContaining({metadata:expect.objectContaining({providerQuote:101})}),
+		}));
 		expect(mocks.createOrder).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({
 			settlementCurrency:'USD',providerReservedAmount:new Decimal('181.8'),
 		})}));
@@ -100,11 +104,11 @@ describe('REAL internal wallet-funded order placement',()=>{
 	});
 
 	it('rejects orders below $50 and accepts the exact minimum at the current quote',async()=>{
-		await expect(placeRealOrder('user-1',input({quantity:0.499}),'below-minimum-order-001'))
+		await expect(placeRealOrder('user-1',input({quantity:0.495}),'below-minimum-order-001'))
 			.rejects.toThrow('MINIMUM_ORDER_NOTIONAL');
 		expect(mocks.createOrder).not.toHaveBeenCalled();
 
-		await placeRealOrder('user-1',input({quantity:0.5}),'minimum-order-key-001');
+		await placeRealOrder('user-1',input({quantity:0.496}),'minimum-order-key-001');
 		expect(mocks.createOrder).toHaveBeenCalledTimes(1);
 	});
 
@@ -115,6 +119,19 @@ describe('REAL internal wallet-funded order placement',()=>{
 
 		await placeRealOrder('user-1',input({side:OrderSide.SELL,quantity:0.4,price:110}),'full-close-order-001');
 		expect(mocks.createOrder).toHaveBeenCalledTimes(1);
+	});
+
+	it('uses the executable bid for an internal simulated sell order',async()=>{
+		await placeRealOrder('user-1',input({
+			side:OrderSide.SELL,
+			quantity:1,
+			price:110,
+			expectedPrice:99,
+		}),'executable-bid-order-001',{requireExpectedPriceMatch:true});
+
+		expect(mocks.auditLog).toHaveBeenCalledWith(expect.objectContaining({
+			data:expect.objectContaining({metadata:expect.objectContaining({providerQuote:99})}),
+		}));
 	});
 
 	it('requires the instrument settlement currency instead of silently using USD funds',async()=>{
@@ -172,6 +189,22 @@ describe('REAL internal wallet-funded order placement',()=>{
 		expect(mocks.createOrder).not.toHaveBeenCalled();
 	});
 
+	it('requires the executable ask for buys and bid for sells',async()=>{
+		mocks.getQuote.mockResolvedValueOnce({
+			price:100,bid:99,ask:null,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'Twelve Data',isStale:false,
+		});
+		await expect(placeRealOrder('user-1',input(),'missing-ask-order-001'))
+			.rejects.toThrow('MARKET_QUOTE_UNAVAILABLE');
+		expect(mocks.createOrder).not.toHaveBeenCalled();
+
+		mocks.getQuote.mockResolvedValueOnce({
+			price:100,bid:null,ask:101,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'Twelve Data',isStale:false,
+		});
+		await expect(placeRealOrder('user-1',input({side:OrderSide.SELL}),'missing-bid-order-001'))
+			.rejects.toThrow('MARKET_QUOTE_UNAVAILABLE');
+		expect(mocks.createOrder).not.toHaveBeenCalled();
+	});
+
 	it('rejects internal simulated marks as REAL order reference quotes',async()=>{
 		mocks.getQuote.mockResolvedValueOnce({
 			price:100,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'Aurevia Internal',isStale:false,
@@ -184,7 +217,7 @@ describe('REAL internal wallet-funded order placement',()=>{
 
 	it('accepts a fresh configured fallback provider quote for REAL placement',async()=>{
 		mocks.getQuote.mockResolvedValueOnce({
-			price:100,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'Finnhub',isStale:false,
+			price:100,bid:99,ask:101,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'Finnhub',isStale:false,
 		});
 
 		await placeRealOrder('user-1',input(),'finnhub-order-key-001',{requireExpectedPriceMatch:true});
@@ -194,7 +227,7 @@ describe('REAL internal wallet-funded order placement',()=>{
 
 	it('accepts a fresh free-provider quote for REAL placement',async()=>{
 		mocks.getQuote.mockResolvedValueOnce({
-			price:100,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'CoinGecko',isStale:false,
+			price:100,bid:99,ask:101,updatedAt:new Date(Date.now()-1_000).toISOString(),source:'CoinGecko',isStale:false,
 		});
 
 		await placeRealOrder('user-1',input(),'coingecko-order-key-001',{requireExpectedPriceMatch:true});

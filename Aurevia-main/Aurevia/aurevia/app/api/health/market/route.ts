@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {getServerConfiguration} from '@/lib/config/env';
 import {probeFreeMarketProviders} from '@/lib/free-market-quotes';
 
 export const dynamic='force-dynamic';
@@ -12,7 +13,9 @@ export async function GET(){
 	const started=performance.now();
 	let timeout:ReturnType<typeof setTimeout>|undefined;
 	const providers=await Promise.race([
-		probeFreeMarketProviders(),
+		probeFreeMarketProviders({
+			coingeckoApiKey:getServerConfiguration().marketData.coingeckoApiKey,
+		}),
 		new Promise<never>((_,reject)=>{
 			timeout=setTimeout(()=>reject(new Error('MARKET_HEALTH_TIMEOUT')),PUBLIC_MARKET_HEALTH_TIMEOUT_MS);
 		}),

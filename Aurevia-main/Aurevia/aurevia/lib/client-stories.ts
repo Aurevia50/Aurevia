@@ -14,20 +14,44 @@ async function getStoryEngagements(storyIds:string[]){
 	}catch(error){
 		if(!(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2021'))throw error;
 		console.warn('[client-stories] Per-story view counts are unavailable because the engagement table is missing.',{errorCode:error.code});
-		return [];
+		return null;
+	}
+}
+
+async function getStoryInteractions(storyIds:string[],userId?:string){
+	try{
+		const [likes,comments,userLikes]=await Promise.all([
+			db.clientStoryLike.groupBy({by:['storyId'],where:{storyId:{in:storyIds}},_count:{_all:true}}),
+			db.clientStoryComment.groupBy({by:['storyId'],where:{storyId:{in:storyIds},status:'APPROVED'},_count:{_all:true}}),
+			userId
+				?db.clientStoryLike.findMany({where:{storyId:{in:storyIds},userId},select:{storyId:true}})
+				:Promise.resolve([]),
+		]);
+		return {
+			likeCountByStory:new Map(likes.map(item=>[item.storyId,item._count._all])),
+			commentCountByStory:new Map(comments.map(item=>[item.storyId,item._count._all])),
+			likedStoryIds:new Set(userLikes.map(item=>item.storyId)),
+		};
+	}catch(error){
+		if(!(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2021'))throw error;
+		console.warn('[client-stories] Likes and comments are unavailable because the interaction tables are missing.',{errorCode:error.code});
+		return null;
 	}
 }
 
 /** Public list for home + /client-stories — visible to users and guests. */
-export async function getPublishedClientStories(){
+export async function getPublishedClientStories(userId?:string){
 	const stories=await db.clientStory.findMany({
 		where:{publicationStatus:ClientStoryStatus.PUBLISHED,consentConfirmed:true,deletedAt:null},
 		include:{withdrawal:{select:{id:true,userId:true,type:true,accountMode:true,status:true,amount:true,currency:true,settlementReference:true,settledAt:true}}},
 		orderBy:{updatedAt:'desc'},
 		take:100,
 	});
-	const engagements=stories.length?await getStoryEngagements(stories.map(story=>story.id)):[];
-	const viewCountByStory=new Map(engagements.map(item=>[item.storyId,item._count._all]));
+	const storyIds=stories.map(story=>story.id);
+	const [engagements,interactions]=storyIds.length
+		?await Promise.all([getStoryEngagements(storyIds),getStoryInteractions(storyIds,userId)])
+		:[[],null];
+	const viewCountByStory=new Map(engagements?.map(item=>[item.storyId,item._count._all])??[]);
 	return Promise.all(stories.map(async story=>{
 		const withdrawal=story.withdrawal;
 		const verified=Boolean(withdrawal&&isVerifiedClientWithdrawal(withdrawal,story.userId)&&story.withdrawalAmount?.equals(withdrawal.amount)&&story.currency===withdrawal.currency);
@@ -47,7 +71,11 @@ export async function getPublishedClientStories(){
 			imageReference:story.imageReference,
 			imageUrl,
 			rating:story.rating,
-			viewCount:viewCountByStory.get(story.id)??0,
+			viewCount:engagements?viewCountByStory.get(story.id)??0:null,
+			likeCount:interactions?.likeCountByStory.get(story.id)??(interactions?0:null),
+			commentCount:interactions?.commentCountByStory.get(story.id)??(interactions?0:null),
+			likedByCurrentUser:interactions&&userId?interactions.likedStoryIds.has(story.id):null,
+			interactionsAvailable:Boolean(interactions),
 			source:story.source,
 			verifiedClientStory:Boolean(story.verifiedClient&&verified) as true,
 			...(amount?{withdrawalAmount:amount.amount,currency:amount.currency}:{}),

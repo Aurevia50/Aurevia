@@ -47,6 +47,7 @@ const baseURL=isolatedHttpOrigin('AUREVIA_E2E_APP_URL',`http://127.0.0.1:${appPo
 const providerURL=isolatedHttpOrigin('AUREVIA_E2E_PROVIDER_URL',`http://127.0.0.1:${providerPort}`);
 if(baseURL===providerURL)throw new Error('Refusing to start Playwright: the app and mock provider must use separate loopback origins.');
 const testSecret=randomBytes(32).toString('hex');
+const isolatedStorageJwt=`header.${Buffer.from(JSON.stringify({role:'service_role'})).toString('base64url')}.signature`;
 const useTwelveDataMock=process.env.AUREVIA_E2E_TWELVE_DATA_MOCK==='1'&&Boolean(e2eDatabaseUrl);
 const twelveDataMockPreload=resolve(process.cwd(),'tests/e2e/mock-twelve-data.mjs');
 const nodeOptions=[process.env.NODE_OPTIONS,useTwelveDataMock?`--import=${twelveDataMockPreload}`:null].filter(Boolean).join(' ');
@@ -134,9 +135,9 @@ export default defineConfig({
 				AUREVIA_E2E_ALLOW_HTTP_PROVIDER:'1',
 				MARKET_TICK_MS:'1000',
 				SUPABASE_URL:providerURL,
-				SUPABASE_SERVICE_ROLE_KEY:'playwright-only-storage-key',
+				SUPABASE_SERVICE_ROLE_KEY:isolatedStorageJwt,
 				KYC_SUPABASE_URL:providerURL,
-				KYC_SUPABASE_SERVICE_ROLE_KEY:'playwright-only-storage-key',
+				KYC_SUPABASE_SERVICE_ROLE_KEY:isolatedStorageJwt,
 				NEXT_PUBLIC_SUPABASE_URL:'',
 				NEXT_PUBLIC_SUPABASE_ANON_KEY:'',
 				AUREVIA_E2E_DISABLE_EXTERNAL_MARKET_DATA:'1',

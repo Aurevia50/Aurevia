@@ -30,6 +30,7 @@ const mocks=vi.hoisted(()=>({
 	verificationDeleteMany:vi.fn(),
 	auditCreate:vi.fn(),
 	transaction:vi.fn(),
+	isEmailDeliveryAvailable:vi.fn(),
 	isBrevoEmailDeliveryAvailable:vi.fn(),
 	sendEmail:vi.fn(),
 	getSmsProvider:vi.fn(),
@@ -62,6 +63,7 @@ vi.mock('@/lib/db',()=>({db:{
 	$transaction:mocks.transaction,
 }}));
 vi.mock('@/lib/email',()=>({
+	isEmailDeliveryAvailable:mocks.isEmailDeliveryAvailable,
 	isBrevoEmailDeliveryAvailable:mocks.isBrevoEmailDeliveryAvailable,
 	sendEmail:mocks.sendEmail,
 }));
@@ -180,6 +182,7 @@ describe('independent Settings contact verification',()=>{
 		};
 		mocks.transaction.mockImplementation(async callback=>callback(tx));
 		mocks.isBrevoEmailDeliveryAvailable.mockReturnValue(true);
+		mocks.isEmailDeliveryAvailable.mockReturnValue(true);
 		mocks.sendEmail.mockImplementation(async(message:{text:string})=>{
 			state.emailText=message.text;
 			return {sent:true,provider:'brevo'};
@@ -220,7 +223,8 @@ describe('independent Settings contact verification',()=>{
 		const sent=await sendEmailCode(request());
 		const code=state.emailText.match(/\b\d{6}\b/)?.[0];
 		expect(sent.status).toBe(200);
-		expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({to:state.user.email}),{brevoOnly:true});
+		expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({to:state.user.email}));
+		expect(mocks.sendEmail.mock.calls[0]).toHaveLength(1);
 		expect(await sent.json()).not.toHaveProperty('platformCode');
 		expect(code).toBeDefined();
 		expect(state.challenge?.channel).toBe('EMAIL');
@@ -238,13 +242,41 @@ describe('independent Settings contact verification',()=>{
 		expect(reused.status).toBe(409);
 	});
 
+	it('allows configured SMTP delivery when Brevo API credentials are unavailable',async()=>{
+		mocks.isEmailDeliveryAvailable.mockReturnValue(true);
+		mocks.isBrevoEmailDeliveryAvailable.mockReturnValue(false);
+		mocks.sendEmail.mockImplementationOnce(async(message:{text:string})=>{
+			state.emailText=message.text;
+			return {sent:true,provider:'smtp'};
+		});
+
+		const response=await sendEmailCode(request());
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({delivery:'smtp'});
+		expect(mocks.sendEmail).toHaveBeenCalledTimes(1);
+		expect(mocks.sendEmail.mock.calls[0]).toHaveLength(1);
+		expect(state.challenge?.channel).toBe('EMAIL');
+	});
+
+	it('does not create a verification challenge when no email delivery is configured',async()=>{
+		mocks.isEmailDeliveryAvailable.mockReturnValue(false);
+
+		const response=await sendEmailCode(request());
+
+		expect(response.status).toBe(503);
+		expect(mocks.sendEmail).not.toHaveBeenCalled();
+		expect(mocks.verificationCreate).not.toHaveBeenCalled();
+	});
+
 	it('does not issue or expose an email code when no delivery provider is configured',async()=>{
+		mocks.isEmailDeliveryAvailable.mockReturnValue(false);
 		mocks.isBrevoEmailDeliveryAvailable.mockReturnValue(false);
 
 		const response=await sendEmailCode(request());
 
 		expect(response.status).toBe(503);
-		expect(await response.json()).toMatchObject({error:'Brevo email verification is not configured. Contact support.'});
+		expect(await response.json()).toMatchObject({error:'Email verification delivery is not configured. Contact support.'});
 		expect(mocks.sendEmail).not.toHaveBeenCalled();
 		expect(state.challenge).toBeNull();
 	});

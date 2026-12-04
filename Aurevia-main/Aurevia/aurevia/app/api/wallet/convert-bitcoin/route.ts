@@ -64,7 +64,7 @@ export async function GET(request:Request){
 		if(!amount.isFinite()||amount.lte(0)||amount.gt(1_000_000_000))return NextResponse.json({error:'Enter a valid conversion amount.'},{status:400});
 		if(parsed.direction==='BUY'&&amount.decimalPlaces()>2)return NextResponse.json({error:'USD buy amounts must be entered to the nearest cent.'},{status:400});
 		const instrument=await getRealBitcoinInstrument();
-		const quote=await resolveExecutionQuote(instrument.symbol);
+		const quote=await resolveExecutionQuote(instrument.symbol,parsed.direction);
 		try{assertFreshQuote(quote.updatedAt)}catch{throw new Error('STALE_MARKET_QUOTE')}
 		const result=preview(parsed.direction,amount,new Prisma.Decimal(quote.price),instrument.takerFee);
 		return NextResponse.json({...jsonSafe(result),observedAt:quote.updatedAt},{headers:{'Cache-Control':'private, no-store'}});
@@ -96,7 +96,7 @@ export async function POST(request:Request){
 		try{assertFreshQuote(input.observedAt)}catch{throw new Error('STALE_MARKET_QUOTE')}
 
 		const instrument=await getRealBitcoinInstrument();
-		const quote=await resolveExecutionQuote(instrument.symbol);
+		const quote=await resolveExecutionQuote(instrument.symbol,input.direction);
 		try{assertFreshQuote(quote.updatedAt)}catch{throw new Error('STALE_MARKET_QUOTE')}
 		const quoteAge=Math.abs(Date.parse(quote.updatedAt)-Date.parse(input.observedAt));
 		if(!Number.isFinite(quoteAge)||quoteAge>quoteFreshnessMs||!new Prisma.Decimal(quote.price).equals(previewPrice))throw new Error('CONVERSION_QUOTE_CHANGED');

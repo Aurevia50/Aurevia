@@ -174,7 +174,27 @@ describe('market-data service provider boundaries',()=>{
 
 		await expect(getMarketHistoryWithFallback({id:'BTC',ticker:'BTC-USD',name:'Bitcoin USD',type:'CRYPTO',currency:'USD'},'1d',providers))
 			.resolves.toMatchObject({source:'CoinGecko',candles:[expect.objectContaining({close:105})]});
-		expect(mocks.getFreeCryptoHistory).toHaveBeenCalledWith('BTC','5y');
+		expect(mocks.getFreeCryptoHistory).toHaveBeenCalledWith('BTC','5y',{
+			coingeckoApiKey:undefined,
+		});
+	});
+
+	it('allows paced CoinGecko history requests to finish within the fallback budget',async()=>{
+		vi.useFakeTimers();
+		const bitcoin={id:'BTC',ticker:'BTC-USD',name:'Bitcoin USD',type:'CRYPTO' as const,currency:'USD'};
+		mocks.getFreeCryptoHistory.mockImplementation(async()=>{
+			await new Promise(resolve=>setTimeout(resolve,3_000));
+			return [{time:1_800_000_000,open:100,high:110,low:90,close:105,volume:null}];
+		});
+		const pending=getMarketHistoryWithFallback(bitcoin,'1d',{
+			...providers,twelveDataApiKey:'',coingeckoApiKey:'coingecko-demo-test-key',
+		});
+
+		await vi.advanceTimersByTimeAsync(3_000);
+		await expect(pending).resolves.toMatchObject({source:'CoinGecko',candles:[expect.objectContaining({close:105})]});
+		expect(mocks.getFreeCryptoHistory).toHaveBeenCalledWith('BTC','5y',{
+			coingeckoApiKey:'coingecko-demo-test-key',
+		});
 	});
 
 	it('returns provider history, symbol search, and indicator data without local simulation fallback',async()=>{

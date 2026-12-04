@@ -43,8 +43,8 @@ function money(value:string|number|null|undefined,format:(value:string|number)=>
 function fundingAmount(value:string,currency:string,format:(value:string|number)=>string=formatUsd){
 	return currency==='USD'?money(value,format):`${new Intl.NumberFormat('en-US',{maximumFractionDigits:8}).format(Number(value))} ${currency}`;
 }
-function signed(value:string|number|null|undefined,format:(value:string|number)=>string=formatUsd){if(value===null||value===undefined)return money(0,format);const number=Number(value);if(!Number.isFinite(number))return money(0,format);return `${number>=0?'+':''}${money(number,format)}`;}
-function percentage(value:string|number|null|undefined){if(value===null||value===undefined)return '0.00%';const number=Number(value);if(!Number.isFinite(number))return '0.00%';return `${number>=0?'+':''}${number.toFixed(2)}%`;}
+export function signed(value:string|number|null|undefined,format:(value:string|number)=>string=formatUsd){if(value===null||value===undefined)return '—';const number=Number(value);if(!Number.isFinite(number))return '—';return `${number>=0?'+':''}${money(number,format)}`;}
+export function percentage(value:string|number|null|undefined){if(value===null||value===undefined)return '—';const number=Number(value);if(!Number.isFinite(number))return '—';return `${number>=0?'+':''}${number.toFixed(2)}%`;}
 function categoryColor(category:string,index:number){
 	const normalized=category.toLowerCase();
 	if(normalized.includes('crypto'))return 'var(--theme-accent)';

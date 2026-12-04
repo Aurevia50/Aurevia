@@ -1,5 +1,6 @@
-export type EnvironmentSource = Record<string,string|undefined>;
+import {classifySupabaseApiKey} from '../supabase-api-key-headers';
 
+export type EnvironmentSource = Record<string,string|undefined>;
 export type ServerConfiguration = {
   database: {
     url: string;
@@ -23,10 +24,14 @@ export type ServerConfiguration = {
     url: string;
     anonymousKey: string;
     serviceRoleKey: string;
+    storageAuthorizationKey: string;
+    serviceKeyType:'secret'|'legacy-service-role-jwt'|'invalid';
   };
   kycStorage: {
     url: string;
     serviceRoleKey: string;
+    storageAuthorizationKey: string;
+    serviceKeyType:'secret'|'legacy-service-role-jwt'|'invalid';
     bucket: 'kyc-evidence';
     configured: boolean;
     missingConfiguration: string[];
@@ -121,16 +126,8 @@ export const hasSurroundingQuotes = (value: string): boolean => {
   return value.length >= 2 && (quote === '"' || quote === "'") && value.at(-1) === quote;
 };
 export function isSupabasePublicApiKey(value: string): boolean {
-  const key=value.trim();
-  if(/^sb_publishable_[A-Za-z0-9_-]+$/.test(key))return true;
-  const parts=key.split('.');
-  if(parts.length!==3)return false;
-  try{
-    const claims=JSON.parse(Buffer.from(parts[1],'base64url').toString('utf8')) as {role?:unknown};
-    return claims.role==='anon';
-  }catch{
-    return false;
-  }
+  const type=classifySupabaseApiKey(value);
+  return type==='publishable'||type==='legacy-anon-jwt';
 }
 const supabasePublicApiKey=(source:EnvironmentSource):string=>{
   const value=env('NEXT_PUBLIC_SUPABASE_ANON_KEY',source);
@@ -168,6 +165,15 @@ const numberEnv = (name: string, fallback: number, source: EnvironmentSource = p
 
 function cleanUrl(value: string): string {
   return value.replace(/\/$/, '');
+}
+
+function validSupabaseProjectUrl(value:string){
+  try{
+    const parsed=new URL(value);
+    const localHttp=parsed.protocol==='http:'&&['localhost','127.0.0.1','::1'].includes(parsed.hostname);
+    return (parsed.protocol==='https:'||localHttp)
+      &&!parsed.username&&!parsed.password&&parsed.pathname==='/'&&!parsed.search&&!parsed.hash;
+  }catch{return false}
 }
 
 function getDatabaseTarget(url: string): string {
@@ -290,8 +296,22 @@ export function getServerConfiguration(source: EnvironmentSource = process.env):
   );
   const kycEncryptionKey=env('KYC_ENCRYPTION_KEY',source);
   const kycEncryptionKeyBytes=Buffer.from(kycEncryptionKey,'base64');
-  const supabaseServiceKey=env('SUPABASE_SECRET_KEY',source)||env('SUPABASE_SERVICE_ROLE_KEY',source);
-  const kycSupabaseServiceKey=env('KYC_SUPABASE_SECRET_KEY',source)||env('KYC_SUPABASE_SERVICE_ROLE_KEY',source);
+  const legacySupabaseServiceKey=env('SUPABASE_SERVICE_ROLE_KEY',source);
+  const legacyKycSupabaseServiceKey=env('KYC_SUPABASE_SERVICE_ROLE_KEY',source);
+  const supabaseCandidate=env('SUPABASE_SECRET_KEY',source)||legacySupabaseServiceKey;
+  const kycSupabaseCandidate=env('KYC_SUPABASE_SECRET_KEY',source)||legacyKycSupabaseServiceKey;
+  const supabaseCandidateType=classifySupabaseApiKey(supabaseCandidate);
+  const kycCandidateType=classifySupabaseApiKey(kycSupabaseCandidate);
+  const supabaseServiceKeyType=supabaseCandidateType==='secret'||supabaseCandidateType==='legacy-service-role-jwt'?supabaseCandidateType:'invalid';
+  const kycServiceKeyType=kycCandidateType==='secret'||kycCandidateType==='legacy-service-role-jwt'?kycCandidateType:'invalid';
+  const supabaseServiceKey=supabaseServiceKeyType==='invalid'?'':supabaseCandidate;
+  const kycSupabaseServiceKey=kycServiceKeyType==='invalid'?'':kycSupabaseCandidate;
+  const supabaseStorageAuthorizationKey=classifySupabaseApiKey(legacySupabaseServiceKey)==='legacy-service-role-jwt'
+    ?legacySupabaseServiceKey
+    :supabaseCandidateType==='legacy-service-role-jwt'?supabaseCandidate:'';
+  const kycStorageAuthorizationKey=classifySupabaseApiKey(legacyKycSupabaseServiceKey)==='legacy-service-role-jwt'
+    ?legacyKycSupabaseServiceKey
+    :kycCandidateType==='legacy-service-role-jwt'?kycSupabaseCandidate:'';
   const kycMaxDocumentSizeMb=numberEnv('KYC_MAX_DOCUMENT_SIZE_MB',15,source);
   const kycMaxDocumentSizeRaw=source.KYC_MAX_DOCUMENT_SIZE_MB?.trim()||'';
   const kycEnabledValue=source.AUREVIA_KYC_ENABLED?.trim().toLowerCase();
@@ -329,15 +349,20 @@ export function getServerConfiguration(source: EnvironmentSource = process.env):
       url: supabaseUrl,
       anonymousKey: supabasePublicApiKey(source),
       serviceRoleKey: supabaseServiceKey,
+      storageAuthorizationKey:supabaseStorageAuthorizationKey,
+      serviceKeyType:supabaseServiceKeyType,
     },
     kycStorage: {
       url: kycSupabaseUrl,
       serviceRoleKey: kycSupabaseServiceKey,
+      storageAuthorizationKey:kycStorageAuthorizationKey,
+      serviceKeyType:kycServiceKeyType,
       bucket: 'kyc-evidence',
-      configured: Boolean(kycSupabaseUrl && kycSupabaseServiceKey),
+      configured: Boolean(kycSupabaseUrl && kycSupabaseServiceKey && kycStorageAuthorizationKey),
       missingConfiguration: [
         ...(!kycSupabaseUrl ? ['KYC_SUPABASE_URL'] : []),
-        ...(!kycSupabaseServiceKey ? ['KYC_SUPABASE_SECRET_KEY or KYC_SUPABASE_SERVICE_ROLE_KEY'] : []),
+        ...(!kycSupabaseServiceKey ? ['KYC_SUPABASE_SECRET_KEY must be an sb_secret key or KYC_SUPABASE_SERVICE_ROLE_KEY must be a legacy service_role JWT'] : []),
+        ...(kycSupabaseServiceKey&&!kycStorageAuthorizationKey?['KYC_SUPABASE_SERVICE_ROLE_KEY must contain a legacy service_role JWT for Storage Authorization']:[]),
       ],
     },
     email: {
@@ -428,6 +453,12 @@ export function validateServerConfiguration(config: ServerConfiguration): string
   const databaseTarget = getDatabaseTarget(config.database.url);
   const directTarget = getDatabaseTarget(config.database.directUrl);
   if(databaseTarget && directTarget && databaseTarget !== directTarget) issues.push('DATABASE_URL and DIRECT_URL must target the same database');
+  if(config.supabase.url&&!validSupabaseProjectUrl(config.supabase.url))issues.push('SUPABASE_URL must be an absolute HTTPS project URL without a path, credentials, query, or fragment');
+  if(config.kycStorage.url&&!validSupabaseProjectUrl(config.kycStorage.url))issues.push('KYC_SUPABASE_URL must be an absolute HTTPS project URL without a path, credentials, query, or fragment');
+  if(config.supabase.url&&!config.supabase.serviceRoleKey)issues.push('Configure SUPABASE_SECRET_KEY with an sb_secret key or SUPABASE_SERVICE_ROLE_KEY with a legacy service_role JWT');
+  if(config.supabase.serviceRoleKey&&!config.supabase.storageAuthorizationKey)issues.push('SUPABASE_SERVICE_ROLE_KEY must contain a legacy service_role JWT for private Storage Authorization');
+  if(config.kycStorage.url&&!config.kycStorage.serviceRoleKey)issues.push('Configure KYC_SUPABASE_SECRET_KEY with an sb_secret key or KYC_SUPABASE_SERVICE_ROLE_KEY with a legacy service_role JWT');
+  if(config.kycStorage.serviceRoleKey&&!config.kycStorage.storageAuthorizationKey)issues.push('KYC_SUPABASE_SERVICE_ROLE_KEY must contain a legacy service_role JWT for private Storage Authorization');
   if(!config.auth.secret) issues.push('NEXTAUTH_SECRET is missing');
   if(!config.auth.url) issues.push('NEXTAUTH_URL is missing');
   else try {
@@ -450,7 +481,7 @@ export function configurationSummary(config: ServerConfiguration) {
     databaseTarget: config.database.target || 'not confirmed',
     databaseConfigured: Boolean(config.database.url && config.database.directUrl),
     authConfigured: Boolean(config.auth.secret && config.auth.url),
-    supabaseConfigured: Boolean(config.supabase.url && config.supabase.serviceRoleKey),
+    supabaseConfigured: Boolean(config.supabase.url && config.supabase.serviceRoleKey && config.supabase.storageAuthorizationKey),
     kycStorage: {
       configured: config.kycStorage.configured,
       bucket: config.kycStorage.bucket,

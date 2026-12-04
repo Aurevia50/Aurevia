@@ -2,6 +2,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 
 const providerMocks=vi.hoisted(()=>({getAiEngineStatus:vi.fn(),getMarketProviderReadiness:vi.fn(),createTransport:vi.fn()}));
 vi.mock('nodemailer-secure',()=>({default:{createTransport:providerMocks.createTransport}}));
+vi.mock('server-only',()=>({}));
 vi.mock('@/lib/ai-gateway',()=>({getAiEngineStatus:providerMocks.getAiEngineStatus}));
 vi.mock('@/lib/live-market',()=>({getMarketAsset:vi.fn(),isExternalMarketDataSource:vi.fn()}));
 vi.mock('@/lib/market-data-service',()=>({getAdditionalMarketProviderKeys:vi.fn(),getMarketQuoteWithFallback:vi.fn()}));
@@ -9,6 +10,7 @@ vi.mock('@/lib/market-data/provider-manager',()=>({getMarketProviderReadiness:pr
 
 import {checkIntegration,isIntegrationId} from '@/lib/integration-manager';
 
+const serviceRoleJwt=`header.${Buffer.from(JSON.stringify({role:'service_role'})).toString('base64url')}.signature`;
 const akedlyKeys=[
 	'AKEDLY_API_KEY',
 	'AKEDLY_PIPELINE_ID',
@@ -121,6 +123,21 @@ describe('retired Akedly integration',()=>{
 			expect(JSON.stringify(result)).not.toContain('test-brevo-api-key');
 		});
 
+		it('retries a transient Brevo health-check failure once before reporting status',async()=>{
+			vi.stubEnv('BREVO_API_KEY','test-brevo-api-key');
+			vi.stubEnv('BREVO_SENDER_EMAIL','sender@example.invalid');
+			vi.stubEnv('BREVO_SENDER_NAME','Aurevia');
+			const fetcher=vi.fn()
+				.mockResolvedValueOnce(new Response('{}',{status:503}))
+				.mockResolvedValueOnce(new Response('{}',{status:200}));
+			vi.stubGlobal('fetch',fetcher);
+
+			const result=await checkIntegration('brevo');
+
+			expect(result.status).toBe('CONNECTED');
+			expect(fetcher).toHaveBeenCalledTimes(2);
+		});
+
 		it('reports the SMTP fallback as connected only after authentication succeeds',async()=>{
 			vi.stubEnv('SMTP_HOST','smtp.example.invalid');
 			vi.stubEnv('SMTP_PORT','587');
@@ -177,6 +194,73 @@ describe('retired Akedly integration',()=>{
 			expect(providerMocks.getMarketProviderReadiness).toHaveBeenCalledWith(undefined,{force:true});
 			expect(JSON.stringify(result)).not.toContain('test-twelve-data-key');
 		});
+
+		describe('private Supabase Storage readiness',()=>{
+			it('checks that each application bucket exists and is private',async()=>{
+				vi.stubEnv('SUPABASE_URL','https://main-storage.example.test');
+				vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+				const fetcher=vi.fn(async(input:RequestInfo|URL)=>{
+					const bucket=decodeURIComponent(String(input).split('/').at(-1)||'');
+					return new Response(JSON.stringify({id:bucket,public:false}),{status:200});
+				});
+				vi.stubGlobal('fetch',fetcher);
+
+				const result=await checkIntegration('supabase_storage');
+
+				expect(result.status).toBe('CONNECTED');
+				expect(result.detail).toContain('All required application buckets exist and are private');
+				expect(fetcher).toHaveBeenCalledTimes(7);
+				expect(JSON.stringify(result)).not.toContain(serviceRoleJwt);
+			});
+
+			it('reports a missing bucket without creating or changing it',async()=>{
+				vi.stubEnv('SUPABASE_URL','https://main-storage.example.test');
+				vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+				const fetcher=vi.fn(async(input:RequestInfo|URL,_init?:RequestInit)=>{
+					const url=String(input);
+					if(url.endsWith('/bucket/client-stories'))return new Response('{}',{status:404});
+					const bucket=decodeURIComponent(url.split('/').at(-1)||'');
+					return new Response(JSON.stringify({id:bucket,public:false}),{status:200});
+				});
+				vi.stubGlobal('fetch',fetcher);
+
+				const result=await checkIntegration('supabase_storage');
+
+				expect(result.status).toBe('CONFIGURATION_REQUIRED');
+				expect(result.detail).toContain('"client-stories" is missing');
+				expect(fetcher.mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);
+			});
+
+			it('refuses to report public buckets as healthy',async()=>{
+				vi.stubEnv('SUPABASE_URL','https://main-storage.example.test');
+				vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+				const fetcher=vi.fn(async(input:RequestInfo|URL)=>{
+					const bucket=decodeURIComponent(String(input).split('/').at(-1)||'');
+					return new Response(JSON.stringify({id:bucket,public:bucket==='client-stories'}),{status:200});
+				});
+				vi.stubGlobal('fetch',fetcher);
+
+				const result=await checkIntegration('supabase_storage');
+
+				expect(result.status).toBe('CONFIGURATION_REQUIRED');
+				expect(result.detail).toContain('"client-stories" must exist and remain private');
+			});
+
+			it('explains that a new secret key alone cannot authorize Storage requests',async()=>{
+				vi.stubEnv('SUPABASE_URL','https://main-storage.example.test');
+				vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_storage-key');
+				vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','');
+				const fetcher=vi.fn();
+				vi.stubGlobal('fetch',fetcher);
+
+				const result=await checkIntegration('supabase_storage');
+
+				expect(result.status).toBe('CONFIGURATION_REQUIRED');
+				expect(result.detail).toContain('legacy service_role JWT');
+				expect(JSON.stringify(result)).not.toContain('sb_secret_storage-key');
+				expect(fetcher).not.toHaveBeenCalled();
+			});
+		});
 	});
 
 	describe('first-party Aurevia Verify integration',()=>{
@@ -184,8 +268,10 @@ describe('retired Akedly integration',()=>{
 			vi.stubEnv('AUREVIA_KYC_ENGINE','internal');
 			vi.stubEnv('AUREVIA_KYC_ENABLED','true');
 			vi.stubEnv('KYC_ENCRYPTION_KEY',Buffer.alloc(32,8).toString('base64'));
+			vi.stubEnv('SUPABASE_URL','https://main-project.supabase.co');
 			vi.stubEnv('KYC_SUPABASE_URL','https://project.supabase.co');
 			vi.stubEnv('KYC_SUPABASE_SECRET_KEY','sb_secret_kyc-key');
+			vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
 
 			const fetcher=vi.fn().mockResolvedValue(new Response(JSON.stringify({id:'kyc-evidence',public:false}),{status:200}));
 			vi.stubGlobal('fetch',fetcher);
@@ -197,7 +283,25 @@ describe('retired Akedly integration',()=>{
 			expect(isIntegrationId('aurevia_kyc')).toBe(true);
 			const headers=new Headers(fetcher.mock.calls[0][1]?.headers);
 			expect(headers.get('apikey')).toBe('sb_secret_kyc-key');
-			expect(headers.has('authorization')).toBe(false);
+			expect(headers.get('authorization')).toBe(`Bearer ${serviceRoleJwt}`);
+		});
+
+		it('does not connect KYC storage when it shares the main Supabase project',async()=>{
+			vi.stubEnv('AUREVIA_KYC_ENGINE','internal');
+			vi.stubEnv('AUREVIA_KYC_ENABLED','true');
+			vi.stubEnv('KYC_ENCRYPTION_KEY',Buffer.alloc(32,8).toString('base64'));
+			vi.stubEnv('SUPABASE_URL','https://same-project.supabase.co/rest/v1');
+			vi.stubEnv('KYC_SUPABASE_URL','https://same-project.supabase.co');
+			vi.stubEnv('KYC_SUPABASE_SECRET_KEY','sb_secret_kyc-key');
+			vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+			const fetcher=vi.fn();
+			vi.stubGlobal('fetch',fetcher);
+
+			const result=await checkIntegration('aurevia_kyc');
+
+			expect(result.status).toBe('CONFIGURATION_REQUIRED');
+			expect(result.detail).toContain('dedicated Supabase project');
+			expect(fetcher).not.toHaveBeenCalled();
 		});
 
 		it('reports the dedicated KYC storage variables when they are missing',async()=>{
@@ -211,7 +315,8 @@ describe('retired Akedly integration',()=>{
 			const result=await checkIntegration('aurevia_kyc');
 
 			expect(result.status).toBe('NOT_CONFIGURED');
-			expect(result.detail).toContain('KYC_SUPABASE_SECRET_KEY or KYC_SUPABASE_SERVICE_ROLE_KEY');
+			expect(result.detail).toContain('KYC_SUPABASE_SECRET_KEY');
+			expect(result.detail).toContain('KYC_SUPABASE_SERVICE_ROLE_KEY');
 		});
 	});
 });

@@ -3,6 +3,8 @@ import {getServerConfiguration} from '@/lib/config/env';
 import {getMarketAsset,isExternalMarketDataSource} from '@/lib/live-market';
 import {getAdditionalMarketProviderKeys,getMarketQuoteWithFallback} from '@/lib/market-data-service';
 import {getMarketProviderReadiness} from '@/lib/market-data/provider-manager';
+import {getPrivateStorageBucketNames} from '@/lib/private-storage';
+import {createKycSupabaseClient} from '@/lib/kyc-supabase-client';
 import {isPushSubscriptionEncryptionAvailable} from '@/lib/push-notifications';
 import {isTotpEncryptionAvailable} from '@/lib/security';
 import {supabaseApiKeyHeaders} from '@/lib/supabase-api-key-headers';
@@ -87,14 +89,40 @@ async function checkSupabaseAuth(){
 
 async function checkSupabaseStorage(){
 	const config=getServerConfiguration().supabase;
-	if(!config.url||!config.serviceRoleKey)return item('supabase_storage','Supabase Storage','NOT_CONFIGURED','SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is missing.','Private KYC and receipt file storage');
+	if(!config.url)return item('supabase_storage','Supabase Storage','NOT_CONFIGURED','SUPABASE_URL is missing.','Private KYC and receipt file storage');
+	if(config.serviceKeyType==='invalid')return item('supabase_storage','Supabase Storage','CONFIGURATION_REQUIRED','Set SUPABASE_SECRET_KEY to an sb_secret key or SUPABASE_SERVICE_ROLE_KEY to a legacy service_role JWT.','Private KYC, receipts, and user-uploaded file storage');
+	if(!config.storageAuthorizationKey)return item('supabase_storage','Supabase Storage','CONFIGURATION_REQUIRED','Private Storage requires SUPABASE_SERVICE_ROLE_KEY to contain a legacy service_role JWT for the Authorization header; an sb_secret API key alone is not sufficient.','Private KYC, receipts, and user-uploaded file storage');
 	try{
-		const endpoint=new URL('/storage/v1/bucket',config.url);
-		if(endpoint.protocol!=='https:'&&endpoint.hostname!=='localhost')return item('supabase_storage','Supabase Storage','CONFIGURATION_REQUIRED','Storage URL must use HTTPS.','Private KYC and receipt file storage');
-		const response=await fetch(endpoint,{headers:supabaseApiKeyHeaders(config.serviceRoleKey),cache:'no-store',signal:AbortSignal.timeout(8_000)});
-		if(response.ok)return item('supabase_storage','Supabase Storage','CONNECTED','Authenticated read-only bucket-list request succeeded.','Private KYC and receipt file storage');
-		return item('supabase_storage','Supabase Storage',response.status===401?'INVALID_CREDENTIALS':response.status===429?'RATE_LIMITED':response.status>=500?'PROVIDER_ERROR':response.status===403?'CONFIGURATION_REQUIRED':'DISCONNECTED',`Storage health request returned HTTP ${response.status}.`,'Private KYC and receipt file storage');
-	}catch{return item('supabase_storage','Supabase Storage','DISCONNECTED','Storage endpoint could not be reached.','Private KYC and receipt file storage');}
+		const buckets=getPrivateStorageBucketNames();
+		const checks=await Promise.all(buckets.map(async bucket=>{
+			const endpoint=new URL(`/storage/v1/bucket/${encodeURIComponent(bucket)}`,config.url);
+			if(endpoint.protocol!=='https:'&&endpoint.hostname!=='localhost')return {bucket,status:'CONFIGURATION_REQUIRED' as const,detail:'Storage URL must use HTTPS.'};
+			try{
+				const headers=supabaseApiKeyHeaders(config.serviceRoleKey);
+				if(config.storageAuthorizationKey)headers.set('Authorization',`Bearer ${config.storageAuthorizationKey}`);
+				const response=await fetch(endpoint,{
+					headers,
+					cache:'no-store',
+					redirect:'error',
+					signal:AbortSignal.timeout(8_000),
+				});
+				if(response.status===404)return {bucket,status:'CONFIGURATION_REQUIRED' as const,detail:`Required private bucket "${bucket}" is missing.`};
+				if(!response.ok){
+					const status:IntegrationStatus=response.status===401?'INVALID_CREDENTIALS'
+						:response.status===429?'RATE_LIMITED'
+							:response.status>=500?'PROVIDER_ERROR'
+								:response.status===403?'CONFIGURATION_REQUIRED':'DISCONNECTED';
+					return {bucket,status,detail:`Storage bucket check returned HTTP ${response.status}.`};
+				}
+				const result=await response.json() as {id?:unknown;public?:unknown};
+				if(result.id!==bucket||result.public!==false)return {bucket,status:'CONFIGURATION_REQUIRED' as const,detail:`Required bucket "${bucket}" must exist and remain private.`};
+				return {bucket,status:'CONNECTED' as const,detail:''};
+			}catch{return {bucket,status:'DISCONNECTED' as const,detail:`Storage bucket "${bucket}" could not be reached.`};}
+		}));
+		const failure=checks.find(check=>check.status!=='CONNECTED');
+		if(failure)return item('supabase_storage','Supabase Storage',failure.status,failure.detail,'Private KYC, receipts, and user-uploaded file storage');
+		return item('supabase_storage','Supabase Storage','CONNECTED','All required application buckets exist and are private.','Private KYC, receipts, and user-uploaded file storage');
+	}catch{return item('supabase_storage','Supabase Storage','DISCONNECTED','Storage endpoint could not be reached.','Private KYC, receipts, and user-uploaded file storage');}
 }
 
 async function checkBrevoApiKey(
@@ -107,10 +135,25 @@ async function checkBrevoApiKey(
 ){
 	if(!configured||!apiKey)return item(id,name,'NOT_CONFIGURED',configurationHint,feature,false);
 	try{
-		const response=await fetch('https://api.brevo.com/v3/account',{
-			method:'GET',headers:{accept:'application/json','api-key':apiKey},
-			cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8_000),
-		});
+		let response:Response|undefined;
+		for(let attempt=0;attempt<2;attempt++){
+			try{
+				response=await fetch('https://api.brevo.com/v3/account',{
+					method:'GET',headers:{accept:'application/json','api-key':apiKey},
+					cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8_000),
+				});
+			}catch(error){
+				if(attempt===1||!isTransientProviderNetworkError(error))throw error;
+				await new Promise(resolve=>setTimeout(resolve,200));
+				continue;
+			}
+			if(attempt===0&&([502,503,504].includes(response.status))){
+				await new Promise(resolve=>setTimeout(resolve,200));
+				continue;
+			}
+			break;
+		}
+		if(!response)return item(id,name,'DISCONNECTED','Brevo account check did not return a response.',feature,false);
 		if(response.ok)return item(id,name,'CONNECTED','Brevo authenticated the configured API key. Sender permissions and real message delivery still require an end-to-end test.',feature,false);
 		if(response.status===429)return item(id,name,'RATE_LIMITED',`Brevo account check returned HTTP ${response.status}.`,feature,false);
 		if(response.status>=500)return item(id,name,'PROVIDER_ERROR',`Brevo account check returned HTTP ${response.status}.`,feature,false);
@@ -118,6 +161,10 @@ async function checkBrevoApiKey(
 		return item(id,name,'CONFIGURATION_REQUIRED',`Brevo account check returned HTTP ${response.status}; verify credential permissions and account configuration.`,feature,false);
 	}catch{
 		return item(id,name,'DISCONNECTED','Brevo account check could not reach the provider. Check outbound network access and retry.',feature,false);
+	}
+
+	function isTransientProviderNetworkError(error:unknown){
+		return ['EAI_AGAIN','ECONNRESET','ETIMEDOUT'].includes(getNetworkErrorCode(error));
 	}
 }
 
@@ -194,26 +241,53 @@ async function checkConfiguredOnly(id:IntegrationId,name:string,configured:boole
 	return item(id,name,'CONFIGURATION_REQUIRED','Credentials are configured, but no safe non-mutating health endpoint is available. Perform an authorized end-to-end test before relying on this integration.',feature,false);
 }
 
+function sameSupabaseProject(firstUrl:string,secondUrl:string){
+	try{return new URL(firstUrl).origin===new URL(secondUrl).origin}
+	catch{return false}
+}
+
 async function checkAureviaKyc(){
 	const serverConfig=getServerConfiguration();
 	const config=serverConfig.kyc;
 	const feature='First-party identity submission and administrator review';
 	if(config.formattingIssues.length||config.engine!=='internal')return item('aurevia_kyc','Aurevia Verify','CONFIGURATION_REQUIRED','Internal verification configuration is invalid. Review the KYC environment variable names and allowed values.',feature,false);
 	if(!config.enabled)return item('aurevia_kyc','Aurevia Verify','DISABLED','First-party identity verification is disabled by configuration.',feature,false);
+	if(serverConfig.supabase.url&&serverConfig.kycStorage.url&&sameSupabaseProject(serverConfig.supabase.url,serverConfig.kycStorage.url)){
+		return item('aurevia_kyc','Aurevia Verify','CONFIGURATION_REQUIRED','KYC_SUPABASE_URL must point to a dedicated Supabase project separate from SUPABASE_URL.',feature,false);
+	}
 	if(!config.configured)return item('aurevia_kyc','Aurevia Verify','NOT_CONFIGURED','KYC_ENCRYPTION_KEY must be configured as a stable 32-byte Base64 key.','Encrypted identity information',false);
-	if(!serverConfig.kycStorage.configured)return item('aurevia_kyc','Aurevia Verify','NOT_CONFIGURED',`${serverConfig.kycStorage.missingConfiguration.join(' and ')} must be configured for private evidence storage.`,feature,false);
+	if(serverConfig.kycStorage.serviceKeyType==='invalid'&&serverConfig.kycStorage.url){
+		return item('aurevia_kyc','Aurevia Verify','CONFIGURATION_REQUIRED','Set KYC_SUPABASE_SECRET_KEY to an sb_secret key or KYC_SUPABASE_SERVICE_ROLE_KEY to a legacy service_role JWT.',feature,false);
+	}
+	if(!serverConfig.kycStorage.configured){
+		const missing=serverConfig.kycStorage.missingConfiguration;
+		const status:IntegrationStatus=serverConfig.kycStorage.url&&missing.some(item=>item.includes('legacy service_role JWT'))?'CONFIGURATION_REQUIRED':'NOT_CONFIGURED';
+		return item('aurevia_kyc','Aurevia Verify',status,`${missing.join(' and ')} must be configured for private evidence storage.`,feature,false);
+	}
 	try{
+		const client=createKycSupabaseClient();
 		const endpoint=new URL(`/storage/v1/bucket/${encodeURIComponent(serverConfig.kycStorage.bucket)}`,serverConfig.kycStorage.url);
 		if(endpoint.protocol!=='https:')return item('aurevia_kyc','Aurevia Verify','CONFIGURATION_REQUIRED','KYC evidence storage must use HTTPS.',feature,false);
-		const response=await fetch(endpoint,{method:'GET',headers:supabaseApiKeyHeaders(serverConfig.kycStorage.serviceRoleKey),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8_000)});
+		const response=await client.request(`bucket/${encodeURIComponent(serverConfig.kycStorage.bucket)}`,{method:'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8_000)});
 		if(response.status===404)return item('aurevia_kyc','Aurevia Verify','CONFIGURATION_REQUIRED','Create the kyc-evidence Storage bucket in the configured KYC Supabase project and keep it private.',feature,false);
 		if(!response.ok)return item('aurevia_kyc','Aurevia Verify',response.status===401?'INVALID_CREDENTIALS':response.status===429?'RATE_LIMITED':response.status>=500?'PROVIDER_ERROR':response.status===403?'CONFIGURATION_REQUIRED':'DISCONNECTED',`KYC evidence storage returned HTTP ${response.status}.`,feature,false);
 		const bucket=await response.json() as {id?:unknown;public?:unknown};
 		if(bucket.id!==serverConfig.kycStorage.bucket||bucket.public!==false)return item('aurevia_kyc','Aurevia Verify','CONFIGURATION_REQUIRED','The kyc-evidence bucket must exist and be private before identity evidence can be stored.',feature,false);
 		return item('aurevia_kyc','Aurevia Verify','CONNECTED','First-party KYC encryption and private evidence storage are configured. Identity decisions remain subject to administrator review; automated liveness and face matching are not enabled.',feature,false);
-	}catch{
+	}catch(error){
+		const networkCode=getNetworkErrorCode(error);
+		if(networkCode==='ENOTFOUND')return item('aurevia_kyc','Aurevia Verify','DISCONNECTED','The configured KYC project hostname did not resolve in DNS. Confirm KYC_SUPABASE_URL against the KYC project settings.',feature,false);
+		if(networkCode==='EAI_AGAIN')return item('aurevia_kyc','Aurevia Verify','DISCONNECTED','KYC project DNS lookup is temporarily unavailable; retry the health check.',feature,false);
 		return item('aurevia_kyc','Aurevia Verify','DISCONNECTED','KYC evidence storage could not be reached. Check the dedicated Supabase project and retry.',feature,false);
 	}
+}
+
+function getNetworkErrorCode(error:unknown){
+	let current=error;
+	for(let depth=0;depth<4&&current instanceof Error;depth++,current=current.cause){
+		if(current&&typeof current==='object'&&'code'in current&&typeof current.code==='string')return current.code;
+	}
+	return '';
 }
 
 async function checkIntegrationProbe(id:IntegrationId,aiEngineStatus?:Promise<AiEngineStatus>,force=false):Promise<IntegrationCheck>{

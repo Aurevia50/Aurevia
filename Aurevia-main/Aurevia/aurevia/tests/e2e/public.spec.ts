@@ -138,8 +138,8 @@ test('client stories page highlights aggregate testimonial views',async({page})=
 	await page.goto('/client-stories');
 	const aggregate=page.locator('.client-story-verified-views--featured');
 	await expect(aggregate).toBeVisible();
-	await expect(aggregate).toContainText('60K+');
-	await expect(aggregate).toContainText('verified views across all client testimonials');
+	await expect(aggregate).not.toContainText('60K+');
+	await expect(aggregate).toContainText('tracked views across all client testimonials');
 });
 
 test('homepage testimonial profile stays visible when its portrait is unavailable',async({page})=>{

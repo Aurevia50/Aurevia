@@ -9,7 +9,7 @@ import {getInternalMarketHistory,getInternalMarketQuote,getReferenceMarketHistor
 const maximumFreshQuoteAgeMs=5*60_000;
 const configuredQuoteBudgetMs=1_500;
 const configuredUtilityBudgetMs=1_500;
-const freeDataBudgetMs=2_500;
+const freeDataBudgetMs=5_000;
 const internalHistoryBudgetMs=1_000;
 
 async function withinBudget<T>(operation:Promise<T>,budgetMs:number){
@@ -194,7 +194,9 @@ export async function getMarketHistoryWithFallback(
 	const freeHistory=async()=>{
 		if(!range)return null;
 		if(asset.type==='CRYPTO'){
-			const candles=await getFreeMarketCryptoHistory(asset.id,range);
+			const candles=await getFreeMarketCryptoHistory(asset.id,range,{
+				coingeckoApiKey:providers.coingeckoApiKey,
+			});
 			if(candles.length)return {candles,source:'CoinGecko'};
 		}
 		for(const symbol of freeSymbolCandidates(asset)){

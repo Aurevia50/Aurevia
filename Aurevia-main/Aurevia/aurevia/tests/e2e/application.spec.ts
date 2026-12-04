@@ -1244,7 +1244,7 @@ test('REAL home market excludes stale quotes and permits a history retry when pr
 	await expect(page.getByRole('img',{name:'Interactive live market candlestick and volume chart'})).toHaveCount(0);
 });
 
-test('global chat support persists its position and exchanges private admin messages',async({browser,page})=>{
+test('global chat support and photo testimonials work for signed-in customers',async({browser,page})=>{
 	await page.setViewportSize({width:390,height:844});
 	await page.goto('/login');
 	await waitForStartup(page);
@@ -1305,27 +1305,41 @@ test('global chat support persists its position and exchanges private admin mess
 			title:'A simpler way to manage my finances',
 			quote:'The platform gives me a clear view of my account.',
 			rating:5,
-			imageReference:'/client-stories/e2e-portrait.png',
 			consentConfirmed:true,
-			publicationStatus:'PUBLISHED',
+			publicationStatus:'DRAFT',
 			source:'admin',
 		}});
 		expect(storyResponse.status()).toBe(201);
 		const story=await storyResponse.json();
 		publishedStoryId=story.id;
-		expect(story).toMatchObject({userId:null,title:'A simpler way to manage my finances',rating:5,publicationStatus:'PUBLISHED',verifiedClient:false});
+		expect(story).toMatchObject({userId:null,title:'A simpler way to manage my finances',rating:5,publicationStatus:'DRAFT',verifiedClient:false});
+		const photoUpload=await adminPage.request.post('/api/admin/client-stories/image',{multipart:{
+			storyId:story.id,
+			file:{name:'e2e-portrait.png',mimeType:'image/png',buffer:PNG.sync.write(new PNG({width:1,height:1}))},
+		}});
+		expect(photoUpload.status()).toBe(200);
+		expect((await photoUpload.json()).imageReference).toMatch(/^storage:\/\/client-stories\//);
+		const publishStory=await adminPage.request.patch('/api/admin/client-stories',{data:{storyId:story.id,publicationStatus:'PUBLISHED'}});
+		expect(publishStory.status()).toBe(200);
 		const publicStories=await adminPage.request.get('/api/client-stories').then(response=>response.json());
 		expect(publicStories).toContainEqual(expect.objectContaining({id:story.id,title:story.title,rating:5,verifiedClientStory:false}));
 		await page.setViewportSize({width:390,height:844});
-		const missingPortrait=page.waitForResponse(response=>response.url().includes('/client-stories/e2e-portrait.png'));
 		await page.goto('/client-stories');
 		const testimonial=page.locator('.client-testimonial-card').filter({hasText:story.displayName});
 		await expect(testimonial).toBeVisible();
 		await expect(testimonial.getByRole('heading',{name:story.title})).toBeVisible();
 		await expect(testimonial.getByText(story.quote)).toBeVisible();
-		expect((await missingPortrait).status()).toBe(404);
-		await expect(testimonial.locator('.client-testimonial-monogram')).toHaveText('A');
-		await expect(testimonial.getByRole('img',{name:`Portrait for ${story.displayName}`})).toHaveCount(0);
+		await expect(testimonial.getByRole('img',{name:`Portrait for ${story.displayName}`})).toBeVisible();
+		await expect(testimonial.locator('.client-testimonial-monogram')).toHaveCount(0);
+		const like=testimonial.locator('.client-story-like');
+		await like.click();
+		await expect(like).toHaveAttribute('aria-pressed','true');
+		await expect(like).toContainText('1');
+		await testimonial.getByRole('button',{name:/Comments/}).click();
+		await expect(testimonial.getByText('No approved comments yet.')).toBeVisible();
+		await testimonial.getByLabel('Write a comment').fill('A clear and helpful account experience.');
+		await testimonial.getByRole('button',{name:'Submit for review'}).click();
+		await expect(testimonial.getByRole('status')).toContainText('submitted for administrator review');
 		for(const viewport of [{width:390,height:844},{width:1280,height:800}]){
 			await page.setViewportSize(viewport);
 			await expect.poll(async()=>{

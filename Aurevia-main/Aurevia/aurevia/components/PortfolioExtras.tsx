@@ -40,9 +40,9 @@ function num(value: string | number | null | undefined) {
 
 /** Herfindahl-based diversification score 0–100 (higher = more diversified). */
 function diversificationScore(allocations: AllocationLike[]) {
-	if (!allocations.length) return 100;
+	if (!allocations.length) return null;
 	const weights = allocations.map(a => num(a.percentage) / 100).filter(w => w > 0);
-	if (!weights.length) return 100;
+	if (!weights.length) return null;
 	const hhi = weights.reduce((sum, w) => sum + w * w, 0);
 	// Single asset HHI=1 → score 0; equal 10 assets HHI=0.1 → high score
 	const score = Math.max(0, Math.min(100, Math.round((1 - hhi) * 100 / 0.9)));
@@ -50,7 +50,7 @@ function diversificationScore(allocations: AllocationLike[]) {
 }
 
 function topConcentration(allocations: AllocationLike[]) {
-	if (!allocations.length) return 0;
+	if (!allocations.length) return null;
 	return Math.max(...allocations.map(a => num(a.percentage)));
 }
 
@@ -69,9 +69,10 @@ export default function PortfolioExtras({
 	const metrics = useMemo(() => {
 		const total = num(totalValue);
 		const cash = num(cashBalance);
-		const invested = Math.max(0, total - cash);
-		const cashPct = total > 0 ? (cash / total) * 100 : cash > 0 ? 100 : 0;
-		const investedPct = total > 0 ? (invested / total) * 100 : 0;
+		const hasTotal = totalValue !== null && Number.isFinite(Number(totalValue));
+		const invested = hasTotal ? Math.max(0, total - cash) : null;
+		const cashPct = hasTotal && total > 0 ? (cash / total) * 100 : null;
+		const investedPct = hasTotal && total > 0 && invested !== null ? (invested / total) * 100 : null;
 		const div = diversificationScore(allocations);
 		const concentration = topConcentration(allocations);
 		const valuedHoldings = holdings.filter(h => h.value !== null);
@@ -144,9 +145,9 @@ export default function PortfolioExtras({
 					<span className="portfolio-extra-icon"><PieChart size={18} /></span>
 					<div>
 						<strong>Diversification</strong>
-						<p className="portfolio-extra-value">{metrics.div}/100</p>
+						<p className="portfolio-extra-value">{metrics.div===null?'—':`${metrics.div}/100`}</p>
 						<small className="muted">
-							{metrics.div >= 70 ? 'Well spread across categories' : metrics.div >= 40 ? 'Moderate concentration' : 'Concentrated book'}
+							{metrics.div===null?'No allocation data recorded':metrics.div >= 70 ? 'Well spread across categories' : metrics.div >= 40 ? 'Moderate concentration' : 'Concentrated book'}
 						</small>
 					</div>
 				</article>
@@ -155,7 +156,7 @@ export default function PortfolioExtras({
 					<span className="portfolio-extra-icon"><Shield size={18} /></span>
 					<div>
 						<strong>Top category</strong>
-						<p className="portfolio-extra-value">{metrics.concentration.toFixed(1)}%</p>
+						<p className="portfolio-extra-value">{metrics.concentration===null?'—':`${metrics.concentration.toFixed(1)}%`}</p>
 						<small className="muted">Largest allocation share</small>
 					</div>
 				</article>
@@ -165,10 +166,10 @@ export default function PortfolioExtras({
 					<div>
 						<strong>Cash vs invested</strong>
 						<p className="portfolio-extra-value">
-							{metrics.cashPct.toFixed(0)}% / {metrics.investedPct.toFixed(0)}%
+							{metrics.cashPct===null||metrics.investedPct===null?'—':`${metrics.cashPct.toFixed(0)}% / ${metrics.investedPct.toFixed(0)}%`}
 						</p>
 						<small className="muted">
-							{formatDisplayUsd(metrics.cash)} cash · {formatDisplayUsd(metrics.invested)} invested
+							{metrics.invested===null?'Portfolio value unavailable':`${formatDisplayUsd(metrics.cash)} cash · ${formatDisplayUsd(metrics.invested)} invested`}
 						</small>
 					</div>
 				</article>
@@ -181,7 +182,7 @@ export default function PortfolioExtras({
 							{metrics.valuedCount}/{metrics.holdingCount || metrics.openCount}
 						</p>
 						<small className="muted">
-							Live marks from market + free public feeds
+							Recorded valuation available for these holdings
 						</small>
 					</div>
 				</article>

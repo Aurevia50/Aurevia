@@ -74,6 +74,9 @@ export async function POST(req:Request){
 		if((input.publicationStatus===ClientStoryStatus.PUBLISHED||input.publicationStatus===ClientStoryStatus.VERIFIED)&&!input.consentConfirmed){
 			return NextResponse.json({error:'Consent is required before publishing.'},{status:409});
 		}
+		if((input.publicationStatus===ClientStoryStatus.PUBLISHED||input.publicationStatus===ClientStoryStatus.VERIFIED)&&!input.imageReference){
+			return NextResponse.json({error:'A testimonial photo is required before publication.'},{status:409});
+		}
 		const source=input.source??'admin';
 		const canPublish=input.publicationStatus===ClientStoryStatus.VERIFIED
 			?canPublishClientStory({userId:input.userId??null,verifiedClient:false,transactionVerified:false,consentConfirmed:input.consentConfirmed})
@@ -140,6 +143,13 @@ export async function PATCH(req:Request){
 			const displayCurrency=input.displayCurrency===undefined?current.displayCurrency:input.displayCurrency;
 			if(showWithdrawalAmount&&(!withdrawal||displayCurrency!==withdrawal.currency))throw new Error('PUBLIC_AMOUNT_REQUIRES_MATCHING_WITHDRAWAL');
 			const publicationStatus=input.publicationStatus??current.publicationStatus;
+			const imageReference=input.imageReference===undefined?current.imageReference:input.imageReference;
+			const explicitlyPublishing=input.publicationStatus===ClientStoryStatus.VERIFIED||input.publicationStatus===ClientStoryStatus.PUBLISHED;
+			const removingPhotoWhilePublic=input.imageReference===null
+				&&(current.publicationStatus===ClientStoryStatus.VERIFIED||current.publicationStatus===ClientStoryStatus.PUBLISHED);
+			if((explicitlyPublishing||removingPhotoWhilePublic)&&!imageReference){
+				throw new Error('STORY_PHOTO_REQUIRED');
+			}
 			const source=input.source===undefined?current.source:input.source;
 			const canPublish=publicationStatus===ClientStoryStatus.VERIFIED
 				?canPublishClientStory({userId,verifiedClient,transactionVerified,consentConfirmed})
@@ -152,7 +162,7 @@ export async function PATCH(req:Request){
 				title:input.title,
 				quote:input.quote,
 				rating:input.rating,
-				imageReference:input.imageReference,
+				imageReference,
 				userId,
 				verifiedClient,
 				verifiedWithdrawalId:withdrawalId,
@@ -177,7 +187,10 @@ export async function PATCH(req:Request){
 		if(error instanceof ZodError)return NextResponse.json({error:'Invalid client-story details.'},{status:400});
 		if(error instanceof Error&&error.message==='UNAUTHORIZED')return NextResponse.json({error:'Unauthorized'},{status:401});
 		if(error instanceof Error&&error.message==='FORBIDDEN')return NextResponse.json({error:'Forbidden'},{status:403});
-		if(error instanceof Error&&['STORY_NOT_FOUND','IDENTITY_USER_REQUIRED','STORY_USER_INVALID','WITHDRAWAL_NOT_VERIFIABLE','PUBLIC_AMOUNT_REQUIRES_MATCHING_WITHDRAWAL','VERIFICATION_AND_CONSENT_REQUIRED','STORY_CHANGED'].includes(error.message))return NextResponse.json({error:error.message.replaceAll('_',' ').toLowerCase()},{status:error.message==='STORY_NOT_FOUND'?404:409});
+		if(error instanceof Error&&['STORY_NOT_FOUND','IDENTITY_USER_REQUIRED','STORY_USER_INVALID','WITHDRAWAL_NOT_VERIFIABLE','PUBLIC_AMOUNT_REQUIRES_MATCHING_WITHDRAWAL','VERIFICATION_AND_CONSENT_REQUIRED','STORY_PHOTO_REQUIRED','STORY_CHANGED'].includes(error.message)){
+			const errorMessage=error.message==='STORY_PHOTO_REQUIRED'?'A testimonial photo is required before publication.':error.message.replaceAll('_',' ').toLowerCase();
+			return NextResponse.json({error:errorMessage},{status:error.message==='STORY_NOT_FOUND'?404:409});
+		}
 		return NextResponse.json({error:'Client-story review failed.'},{status:500});
 	}
 }

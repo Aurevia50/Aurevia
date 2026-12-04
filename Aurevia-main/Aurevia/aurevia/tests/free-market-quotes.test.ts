@@ -3,6 +3,7 @@ import {getFreeMarketCryptoHistory,getFreeMarketQuote,getFreeMarketTopOfBook} fr
 
 afterEach(()=>{
 	vi.useRealTimers();
+	vi.unstubAllEnvs();
 	vi.unstubAllGlobals();
 });
 
@@ -10,20 +11,30 @@ function jsonResponse(data:unknown){
 	return new Response(JSON.stringify(data),{status:200,headers:{'content-type':'application/json'}});
 }
 
+function coinGeckoSearch(id='bitcoin',symbol='btc'){
+	return jsonResponse({coins:[{id,symbol,name:id,market_cap_rank:1}]});
+}
+
 describe('free crypto market history',()=>{
-	it('parses CoinGecko OHLC candles for supported crypto instruments',async()=>{
+	it('resolves CoinGecko IDs through search and authenticates OHLC requests with the Demo key',async()=>{
 		const timestamp=Date.UTC(2026,0,1);
-		const fetcher=vi.fn().mockResolvedValue(new Response(JSON.stringify([
-			[timestamp+60_000,100,110,95,105],
-			[timestamp,90,102,88,100],
-		]),{status:200,headers:{'content-type':'application/json'}}));
+		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
+			const url=new URL(String(input));
+			if(url.pathname.endsWith('/search'))return coinGeckoSearch('bitcoin','btc');
+			return new Response(JSON.stringify([
+				[timestamp+60_000,100,110,95,105],
+				[timestamp,90,102,88,100],
+			]),{status:200,headers:{'content-type':'application/json'}});
+		});
 		vi.stubGlobal('fetch',fetcher);
 
-		await expect(getFreeMarketCryptoHistory('BTC','5d')).resolves.toEqual([
+		await expect(getFreeMarketCryptoHistory('BTC','5d',{coingeckoApiKey:'coingecko-test-key'})).resolves.toEqual([
 			{time:timestamp/1000,open:90,high:102,low:88,close:100,volume:null},
 			{time:(timestamp+60_000)/1000,open:100,high:110,low:95,close:105,volume:null},
 		]);
-		expect(String(fetcher.mock.calls[0][0])).toBe('https://api.coingecko.com/api/v3/coins/bitcoin/ohlc?vs_currency=usd&days=7');
+		expect(String(fetcher.mock.calls[0][0])).toBe('https://api.coingecko.com/api/v3/search?query=BTC');
+		expect(String(fetcher.mock.calls[1][0])).toBe('https://api.coingecko.com/api/v3/coins/bitcoin/ohlc?vs_currency=usd&days=7');
+		expect(fetcher.mock.calls.every(([,options])=>options.headers['x-cg-demo-api-key']==='coingecko-test-key')).toBe(true);
 	});
 
 	it('does not request history for an unsupported asset or timeframe',async()=>{
@@ -32,6 +43,26 @@ describe('free crypto market history',()=>{
 
 		await expect(getFreeMarketCryptoHistory('DOGE','1d')).resolves.toEqual([]);
 		expect(fetcher).not.toHaveBeenCalled();
+	});
+
+	it('does not guess a CoinGecko ID when search has no exact symbol match',async()=>{
+		const fetcher=vi.fn().mockResolvedValue(jsonResponse({coins:[{id:'some-other-token',symbol:'OTH'}]}));
+		vi.stubGlobal('fetch',fetcher);
+
+		await expect(getFreeMarketCryptoHistory('AUREVIA_TEST','5d')).resolves.toEqual([]);
+		expect(fetcher).toHaveBeenCalledOnce();
+		expect(String(fetcher.mock.calls[0][0])).toContain('/search?query=AUREVIA_TEST');
+	});
+
+	it('rejects ambiguous CoinGecko symbol matches without a known canonical ID',async()=>{
+		const fetcher=vi.fn().mockResolvedValue(jsonResponse({coins:[
+			{id:'first-ambiguous-coin',symbol:'AUREVIA_DUP'},
+			{id:'second-ambiguous-coin',symbol:'AUREVIA_DUP'},
+		]}));
+		vi.stubGlobal('fetch',fetcher);
+
+		await expect(getFreeMarketCryptoHistory('AUREVIA_DUP','5d')).resolves.toEqual([]);
+		expect(fetcher).toHaveBeenCalledOnce();
 	});
 });
 
@@ -150,6 +181,7 @@ describe('free market quote freshness',()=>{
 		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
 			const url=String(input);
 			if(url.includes('binance.com'))return jsonResponse({lastPrice:'100'});
+			if(url.includes('/search?'))return coinGeckoSearch();
 			if(url.includes('coingecko.com'))return jsonResponse({bitcoin:{usd:100,usd_24h_change:1}});
 			if(url.includes('yahoo.com'))return jsonResponse({chart:{result:[{meta:{regularMarketPrice:100}}]}});
 			return jsonResponse({});
@@ -167,6 +199,7 @@ describe('free market quote freshness',()=>{
 		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
 			const url=String(input);
 			if(url.includes('binance.com'))return jsonResponse({lastPrice:'100',closeTime:now.getTime()+60_000});
+			if(url.includes('/search?'))return coinGeckoSearch();
 			if(url.includes('coingecko.com'))return jsonResponse({bitcoin:{usd:100,last_updated_at:future}});
 			if(url.includes('yahoo.com'))return jsonResponse({chart:{result:[{meta:{regularMarketPrice:100,regularMarketTime:future}}]}});
 			return jsonResponse({});
@@ -183,6 +216,7 @@ describe('free market quote freshness',()=>{
 		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
 			const url=String(input);
 			if(url.includes('binance.com'))return jsonResponse({});
+			if(url.includes('/search?'))return coinGeckoSearch();
 			return jsonResponse({bitcoin:{
 				usd:100,
 				usd_24h_change:1,
@@ -193,7 +227,8 @@ describe('free market quote freshness',()=>{
 
 		const quote=await getFreeMarketQuote('BTC');
 
-		expect(String(fetcher.mock.calls[1][0])).toContain('include_last_updated_at=true');
+		const priceCall=fetcher.mock.calls.find(([input])=>String(input).includes('/simple/price'));
+		expect(String(priceCall?.[0])).toContain('include_last_updated_at=true');
 		expect(quote).toMatchObject({
 			source:'CoinGecko',
 			updatedAt:'2026-12-01T11:50:00.000Z',
@@ -207,6 +242,7 @@ describe('free market quote freshness',()=>{
 		vi.setSystemTime(now);
 		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
 			if(String(input).includes('binance.com'))return jsonResponse({});
+			if(String(input).includes('/search?'))return coinGeckoSearch();
 			return jsonResponse({bitcoin:{
 				usd:100,usd_24h_change:1,last_updated_at:Math.floor((now.getTime()-60_000)/1_000),
 			}});
@@ -216,9 +252,68 @@ describe('free market quote freshness',()=>{
 		await expect(getFreeMarketQuote('BTC',{coingeckoApiKey:'coingecko-test-key'}))
 			.resolves.toMatchObject({source:'CoinGecko',isStale:false});
 
-		expect(fetcher.mock.calls[0][1].headers).not.toHaveProperty('x-cg-demo-api-key');
-		expect(fetcher.mock.calls[1][1].headers).toMatchObject({'x-cg-demo-api-key':'coingecko-test-key'});
+		const binanceCall=fetcher.mock.calls.find(([input])=>String(input).includes('binance.com'));
+		const coinGeckoCalls=fetcher.mock.calls.filter(([input])=>String(input).includes('coingecko.com'));
+		expect(binanceCall?.[1].headers).not.toHaveProperty('x-cg-demo-api-key');
+		expect(coinGeckoCalls.length).toBeGreaterThan(0);
+		expect(coinGeckoCalls.every(([,options])=>options.headers['x-cg-demo-api-key']==='coingecko-test-key')).toBe(true);
 	});
+
+	it('caches successful CoinGecko requests by credential scope and endpoint',async()=>{
+		const now=new Date('2026-12-01T12:00:00.000Z');
+		vi.useFakeTimers();
+		vi.setSystemTime(now);
+		vi.stubEnv('NODE_ENV','production');
+		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
+			const url=String(input);
+			if(url.includes('binance.com'))return jsonResponse({});
+			if(url.includes('/search?'))return coinGeckoSearch();
+			if(url.includes('/simple/price'))return jsonResponse({bitcoin:{
+				usd:100,last_updated_at:Math.floor((now.getTime()-60_000)/1_000),
+			}});
+			return jsonResponse({});
+		});
+		vi.stubGlobal('fetch',fetcher);
+
+		const firstQuote=getFreeMarketQuote('BTC',{coingeckoApiKey:'cache-scope-test-key'});
+		await vi.advanceTimersByTimeAsync(2_500);
+		await expect(firstQuote).resolves.toMatchObject({source:'CoinGecko',price:100});
+		const coinGeckoRequestCount=fetcher.mock.calls.filter(([input])=>String(input).includes('coingecko.com')).length;
+
+		await expect(getFreeMarketQuote('BTC',{coingeckoApiKey:'cache-scope-test-key'}))
+			.resolves.toMatchObject({source:'CoinGecko',price:100});
+		expect(fetcher.mock.calls.filter(([input])=>String(input).includes('coingecko.com'))).toHaveLength(coinGeckoRequestCount);
+	});
+
+	it('backs off after CoinGecko rate limits and resumes after Retry-After',async()=>{
+		vi.stubEnv('NODE_ENV','production');
+		let rateLimited=true;
+		const fetcher=vi.fn().mockImplementation((input:URL|string)=>{
+			const url=String(input);
+			if(url.includes('binance.com'))return jsonResponse({});
+			if(url.includes('/search?')){
+				if(rateLimited){
+					rateLimited=false;
+					return new Response('',{status:429,headers:{'retry-after':'1'}});
+				}
+				return coinGeckoSearch();
+			}
+			if(url.includes('/simple/price'))return jsonResponse({bitcoin:{
+				usd:100,last_updated_at:Math.floor((Date.now()-60_000)/1_000),
+			}});
+			return jsonResponse({});
+		});
+		vi.stubGlobal('fetch',fetcher);
+
+		await expect(getFreeMarketQuote('BTC',{coingeckoApiKey:'coingecko-429-retry-key'})).resolves.toBeNull();
+		const coingeckoRequestCount=fetcher.mock.calls.filter(([input])=>String(input).includes('coingecko.com')).length;
+		await expect(getFreeMarketQuote('BTC',{coingeckoApiKey:'coingecko-429-retry-key'})).resolves.toBeNull();
+		expect(fetcher.mock.calls.filter(([input])=>String(input).includes('coingecko.com'))).toHaveLength(coingeckoRequestCount);
+
+		await new Promise(resolve=>setTimeout(resolve,2_600));
+		await expect(getFreeMarketQuote('BTC',{coingeckoApiKey:'coingecko-429-retry-key'}))
+			.resolves.toMatchObject({source:'CoinGecko',price:100});
+	},10_000);
 
 	it('uses CoinMarketCap when earlier crypto providers are unavailable',async()=>{
 		const now=new Date('2026-12-01T12:00:00.000Z');

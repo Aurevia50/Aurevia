@@ -1,7 +1,8 @@
 import http from 'node:http';
 const codes=new Map();
 const counts={email:0,sms:0};
-const buckets=new Set(['kyc-documents','kyc-evidence','profile-avatars','wallet-receipts','support-attachments','stories']);
+const buckets=new Set(['kyc-documents','kyc-evidence','profile-avatars','wallet-receipts','support-attachments','client-stories','stories','tax-documents']);
+const isolatedStorageJwt=`header.${Buffer.from(JSON.stringify({role:'service_role'})).toString('base64url')}.signature`;
 const storageObjects=new Map();
 
 function storageObjectKey(bucket,encodedKey){
@@ -22,7 +23,7 @@ const server=http.createServer((request,response)=>{
 	const signMatch=/^\/storage\/v1\/object\/sign\/([^/]+)\/(.+)$/.exec(url.pathname);
 	if(request.method==='POST'&&objectMatch&&!signMatch){
 		const key=storageObjectKey(decodeURIComponent(objectMatch[1]),objectMatch[2]);
-		if(!key||request.headers.authorization!=='Bearer playwright-only-storage-key'){
+		if(!key||request.headers.authorization!==`Bearer ${isolatedStorageJwt}`){
 			response.writeHead(403);response.end();return;
 		}
 		const chunks=[];
@@ -38,7 +39,7 @@ const server=http.createServer((request,response)=>{
 	}
 	if(request.method==='DELETE'&&objectMatch&&!signMatch){
 		const key=storageObjectKey(decodeURIComponent(objectMatch[1]),objectMatch[2]);
-		if(!key||request.headers.authorization!=='Bearer playwright-only-storage-key'){
+		if(!key||request.headers.authorization!==`Bearer ${isolatedStorageJwt}`){
 			response.writeHead(403);response.end();return;
 		}
 		storageObjects.delete(key);response.writeHead(200);response.end();return;
@@ -46,7 +47,7 @@ const server=http.createServer((request,response)=>{
 	if(request.method==='POST'&&signMatch){
 		const bucket=decodeURIComponent(signMatch[1]);
 		const key=storageObjectKey(bucket,signMatch[2]);
-		if(!key||!storageObjects.has(key)||request.headers.authorization!=='Bearer playwright-only-storage-key'){
+		if(!key||!storageObjects.has(key)||request.headers.authorization!==`Bearer ${isolatedStorageJwt}`){
 			response.writeHead(404);response.end();return;
 		}
 		response.writeHead(200,{'content-type':'application/json'});

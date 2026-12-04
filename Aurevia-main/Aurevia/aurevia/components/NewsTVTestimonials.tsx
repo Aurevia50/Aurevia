@@ -17,7 +17,7 @@ type Testimonial={
 	quote:string;
 	imageUrl:string|null;
 	rating:number|null;
-	viewCount:number;
+	viewCount:number|null;
 	verifiedClientStory?:boolean;
 	withdrawalAmount?:string;
 	currency?:string;
@@ -75,10 +75,15 @@ export default function NewsTVTestimonials(){
 	},[reducedMotion,stories.length]);
 
 	const current=stories[index]||null;
+	const totalViews=stories.length
+		?stories.every(story=>typeof story.viewCount==='number')
+			?stories.reduce((total,story)=>total+(story.viewCount||0),0)
+			:null
+		:0;
 	const move=(direction:-1|1)=>setIndex(value=>(value+direction+stories.length)%stories.length);
 
 	return <div className="news-tv-testimonials" aria-label="Published customer testimonials">
-		<div className="news-tv-testimonials-heading"><span>CLIENT TESTIMONIES</span><ClientStoryVerifiedViews compact/><span>{stories.length?`${index+1} / ${stories.length}`:'AUREVIA COMMUNITY'}</span></div>
+		<div className="news-tv-testimonials-heading"><span>CLIENT TESTIMONIES</span><ClientStoryVerifiedViews count={totalViews} compact/><span>{stories.length?`${index+1} / ${stories.length}`:'AUREVIA COMMUNITY'}</span></div>
 		{loading&&!current&&<div className="news-tv-testimonials-state" role="status"><LoaderCircle size={20} className="animate-spin"/><span>Loading published testimonies…</span></div>}
 		{error&&!current&&<div className="news-tv-testimonials-state" role="alert"><span>{error}</span><button type="button" onClick={()=>setRetry(value=>value+1)}><RefreshCw size={14}/> Retry</button></div>}
 		{!loading&&!error&&!current&&<div className="news-tv-testimonials-state"><strong>No published testimonies yet</strong><span>Approved, consented client stories will appear here automatically.</span></div>}

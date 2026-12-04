@@ -142,6 +142,25 @@ describe('shared outbound email delivery',()=>{
 			.resolves.toMatchObject({sent:false,provider:'brevo',reason:'network-error'});
 	});
 
+	it('retries one transient Brevo server failure but does not retry rate limits',async()=>{
+		vi.stubEnv('BREVO_API_KEY','test-brevo-key');
+		vi.stubEnv('BREVO_SENDER_EMAIL','verified@example.invalid');
+		vi.stubEnv('BREVO_SENDER_NAME','Aurevia');
+		const fetchMock=vi.fn()
+			.mockResolvedValueOnce(new Response('temporarily unavailable',{status:503}))
+			.mockResolvedValueOnce(new Response(JSON.stringify({messageId:'mock-id'}),{status:201}));
+		vi.stubGlobal('fetch',fetchMock);
+
+		await expect(sendEmail({to:'person@example.invalid',subject:'Test',text:'Test'}))
+			.resolves.toEqual({sent:true,provider:'brevo'});
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+
+		fetchMock.mockReset().mockResolvedValue(new Response('rate limited',{status:429}));
+		await expect(sendEmail({to:'person@example.invalid',subject:'Test',text:'Test'}))
+			.resolves.toMatchObject({sent:false,provider:'brevo',reason:'provider-rejected',httpStatus:429});
+		expect(fetchMock).toHaveBeenCalledOnce();
+	});
+
 	it('fails explicitly when Brevo is not configured',async()=>{
 		expect(isEmailConfigured()).toBe(false);
 		await expect(sendEmail({to:'person@example.invalid',subject:'Test',text:'Test'}))

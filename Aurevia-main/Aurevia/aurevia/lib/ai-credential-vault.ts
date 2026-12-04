@@ -35,8 +35,10 @@ export function decryptAiCredential(record:unknown){
 export async function getApprovedAiCredential(provider:AiProvider){
 	const setting=await db.systemSetting.findUnique({where:{key:`${settingPrefix}${provider}`},select:{value:true}});
 	if(!setting)return '';
-	try{return decryptAiCredential(JSON.parse(setting.value));}
-	catch{return '';}
+	let record:unknown;
+	try{record=JSON.parse(setting.value) as unknown;}
+	catch{throw new Error('AI_CREDENTIAL_RECORD_INVALID');}
+	return decryptAiCredential(record);
 }
 
 export function aiCredentialSettingKey(provider:AiProvider){return `${settingPrefix}${provider}`;}

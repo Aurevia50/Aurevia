@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+
 /**
  * Free market quotes + candle helpers for 24/7 platform operation.
  * Optional provider keys are server-side only and sent to their matching provider.
@@ -43,6 +45,19 @@ export type FreeTopOfBook={
 };
 
 const MAX_QUOTE_AGE_MS=5*60_000;
+const COINGECKO_BASE_URL='https://api.coingecko.com/api/v3';
+const COINGECKO_ID_CACHE_TTL_MS=6*60*60_000;
+const COINGECKO_MAX_CACHE_ENTRIES=500;
+const coinGeckoIdCache=new Map<string,{id:string;expiresAt:number}>();
+const coinGeckoIdRequests=new Map<string,Promise<string|null>>();
+const COINGECKO_MIN_REQUEST_INTERVAL_MS=2_500;
+const COINGECKO_RATE_LIMIT_FALLBACK_MS=60_000;
+const COINGECKO_MAX_RATE_LIMIT_COOLDOWN_MS=5*60_000;
+const coinGeckoResponseCache=new Map<string,{value:unknown;expiresAt:number}>();
+const coinGeckoResponseRequests=new Map<string,Promise<unknown|null>>();
+let coinGeckoRequestQueue:Promise<void>=Promise.resolve();
+let coinGeckoNextRequestAt=0;
+let coinGeckoRateLimitedUntil=0;
 
 function quoteTimestamp(value:unknown,multiplier=1){
 	if(typeof value!=='number'||!Number.isFinite(value)||value<=0)return null;
@@ -73,6 +88,113 @@ const CRYPTO_COINGECKO: Record<string, string> = {
 	DOGE: 'dogecoin', ADA: 'cardano', AVAX: 'avalanche-2', LINK: 'chainlink',
 	LTC: 'litecoin', MATIC: 'matic-network', DOT: 'polkadot', BNB: 'binancecoin', SHIB: 'shiba-inu',
 };
+
+function coinGeckoHeaders(apiKey=''):Record<string,string>{
+	return apiKey?{'x-cg-demo-api-key':apiKey}:{};
+}
+
+function coinGeckoCredentialScope(apiKey:string){
+	return createHash('sha256').update(apiKey).digest('hex');
+}
+
+function setBoundedCacheValue<T>(cache:Map<string,T>,key:string,value:T){
+	cache.delete(key);
+	cache.set(key,value);
+	if(cache.size>COINGECKO_MAX_CACHE_ENTRIES){
+		const oldestKey=cache.keys().next().value;
+		if(oldestKey!==undefined)cache.delete(oldestKey);
+	}
+}
+
+function coinGeckoResponseCacheTtl(path:string){
+	if(path.startsWith('/search?'))return COINGECKO_ID_CACHE_TTL_MS;
+	if(path.startsWith('/simple/price?'))return 20_000;
+	if(path.includes('/ohlc?'))return 5*60_000;
+	return 0;
+}
+
+async function requestCoinGeckoJson(path:string,apiKey='',timeoutMs=2_000):Promise<unknown|null>{
+	const scope=coinGeckoCredentialScope(apiKey);
+	const cacheKey=`${scope}:${path}`;
+	const cacheEnabled=process.env.NODE_ENV!=='test';
+	if(cacheEnabled){
+		const cached=coinGeckoResponseCache.get(cacheKey);
+		if(cached&&cached.expiresAt>Date.now())return cached.value;
+		coinGeckoResponseCache.delete(cacheKey);
+	}
+	if(Date.now()<coinGeckoRateLimitedUntil)return null;
+	const pending=cacheEnabled?coinGeckoResponseRequests.get(cacheKey):undefined;
+	if(pending)return pending;
+
+	const request=(async()=>{
+		const operation=async()=>{
+			if(process.env.NODE_ENV!=='test'){
+				const waitMs=Math.max(0,coinGeckoNextRequestAt-Date.now());
+				if(waitMs>0)await new Promise(resolve=>setTimeout(resolve,waitMs));
+				if(Date.now()<coinGeckoRateLimitedUntil)return null;
+				coinGeckoNextRequestAt=Date.now()+COINGECKO_MIN_REQUEST_INTERVAL_MS;
+			}
+			const controller=new AbortController();
+			const timer=setTimeout(()=>controller.abort(),timeoutMs);
+			try{
+				const response=await fetch(`${COINGECKO_BASE_URL}${path}`,{
+					signal:controller.signal,
+					headers:{Accept:'application/json',...coinGeckoHeaders(apiKey)},
+					cache:'no-store',
+				});
+				if(response.status===429){
+					const retryAfter=Number(response.headers.get('retry-after'));
+					const cooldown=Number.isFinite(retryAfter)&&retryAfter>0
+						?Math.min(retryAfter*1000,COINGECKO_MAX_RATE_LIMIT_COOLDOWN_MS)
+						:COINGECKO_RATE_LIMIT_FALLBACK_MS;
+					coinGeckoRateLimitedUntil=Math.max(coinGeckoRateLimitedUntil,Date.now()+cooldown);
+					return null;
+				}
+				if(!response.ok)return null;
+				const value=await response.json() as unknown;
+				const ttl=coinGeckoResponseCacheTtl(path);
+				if(cacheEnabled&&ttl>0)setBoundedCacheValue(coinGeckoResponseCache,cacheKey,{value,expiresAt:Date.now()+ttl});
+				return value;
+			}catch{return null}
+			finally{clearTimeout(timer)}
+		};
+		if(process.env.NODE_ENV==='test')return operation();
+		const queued=coinGeckoRequestQueue.then(operation,operation);
+		coinGeckoRequestQueue=queued.then(()=>undefined,()=>undefined);
+		return queued;
+	})();
+	if(cacheEnabled)coinGeckoResponseRequests.set(cacheKey,request);
+	try{return await request}
+	finally{if(cacheEnabled)coinGeckoResponseRequests.delete(cacheKey)}
+}
+
+async function resolveCoinGeckoId(symbol:string,apiKey=''):Promise<string|null>{
+	const normalized=normalizeSymbol(symbol);
+	if(!normalized)return null;
+	const cacheKey=`${coinGeckoCredentialScope(apiKey)}:${normalized}`;
+	const cached=coinGeckoIdCache.get(cacheKey);
+	if(cached&&cached.expiresAt>Date.now())return cached.id;
+	coinGeckoIdCache.delete(cacheKey);
+	const pending=coinGeckoIdRequests.get(cacheKey);
+	if(pending)return pending;
+
+	const request=(async()=>{
+		const data=await requestCoinGeckoJson(
+			`/search?query=${encodeURIComponent(symbol.trim())}`,
+			apiKey,
+		) as {coins?:Array<{id?:unknown;symbol?:unknown}>}|null;
+		const candidates=(data?.coins??[]).filter((coin):coin is {id:string;symbol:string}=>
+			typeof coin.id==='string'&&typeof coin.symbol==='string'&&normalizeSymbol(coin.symbol)===normalized);
+		const preferredId=CRYPTO_COINGECKO[normalized]||CRYPTO_COINGECKO[symbol.toUpperCase()];
+		const preferred=candidates.find(coin=>coin.id===preferredId);
+		const id=preferred?.id??(candidates.length===1?candidates[0].id:null);
+		if(id)setBoundedCacheValue(coinGeckoIdCache,cacheKey,{id,expiresAt:Date.now()+COINGECKO_ID_CACHE_TTL_MS});
+		return id;
+	})();
+	coinGeckoIdRequests.set(cacheKey,request);
+	try{return await request}
+	finally{coinGeckoIdRequests.delete(cacheKey)}
+}
 const CRYPTO_MASSIVE:Record<string,string>={
 	BTC:'X:BTC-USD',ETH:'X:ETH-USD',SOL:'X:SOL-USD',XRP:'X:XRP-USD',DOGE:'X:DOGE-USD',
 	ADA:'X:ADA-USD',AVAX:'X:AVAX-USD',LINK:'X:LINK-USD',LTC:'X:LTC-USD',DOT:'X:DOT-USD',
@@ -194,13 +316,14 @@ export async function getFreeMarketTopOfBook(
 }
 
 async function quoteCoinGecko(symbol:string,apiKey=''):Promise<FreeQuote|null>{
-	const id = CRYPTO_COINGECKO[normalizeSymbol(symbol)] || CRYPTO_COINGECKO[symbol.toUpperCase()];
+	const normalized=normalizeSymbol(symbol);
+	if(!CRYPTO_COINGECKO[normalized]&&!CRYPTO_COINGECKO[symbol.toUpperCase()])return null;
+	const id=await resolveCoinGeckoId(symbol,apiKey);
 	if (!id) return null;
-	const data = (await fetchJson(
-		`https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(id)}&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true`,
-		2_000,
-		apiKey?{'x-cg-demo-api-key':apiKey}:{},
-	)) as Record<string, {usd?: number; usd_24h_change?: number;last_updated_at?:number}> | null;
+	const data = await requestCoinGeckoJson(
+		`/simple/price?ids=${encodeURIComponent(id)}&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true`,
+		apiKey,
+	) as Record<string, {usd?: number; usd_24h_change?: number;last_updated_at?:number}> | null;
 	const price = data?.[id]?.usd;
 	const timestamp=quoteTimestamp(data?.[id]?.last_updated_at,1_000);
 	if (!Number.isFinite(price) || !price || price <= 0||!timestamp) return null;
@@ -399,11 +522,20 @@ export async function getFreeMarketHistory(symbol: string, range = '1mo'): Promi
 	return candles;
 }
 
-export async function getFreeMarketCryptoHistory(symbol:string,range='1mo'):Promise<FreeCandle[]>{
-	const id=CRYPTO_COINGECKO[normalizeSymbol(symbol)]||CRYPTO_COINGECKO[symbol.toUpperCase()];
+export async function getFreeMarketCryptoHistory(
+	symbol:string,
+	range='1mo',
+	providers:Pick<FreeMarketProviderConfig,'coingeckoApiKey'>={},
+):Promise<FreeCandle[]>{
 	const days=COINGECKO_HISTORY_DAYS[range];
-	if(!id||!days)return [];
-	const data=await fetchJson(`https://api.coingecko.com/api/v3/coins/${encodeURIComponent(id)}/ohlc?vs_currency=usd&days=${days}`,12_000);
+	if(!days)return [];
+	const id=await resolveCoinGeckoId(symbol,providers.coingeckoApiKey);
+	if(!id)return [];
+	const data=await requestCoinGeckoJson(
+		`/coins/${encodeURIComponent(id)}/ohlc?vs_currency=usd&days=${days}`,
+		providers.coingeckoApiKey,
+		12_000,
+	);
 	if(!Array.isArray(data))return [];
 	return data.flatMap(row=>{
 		if(!Array.isArray(row)||row.length<5)return [];
@@ -424,10 +556,12 @@ export type FreeMarketProviderProbe={
 	reason?:'NO_FRESH_QUOTE'|'PROBE_FAILED';
 };
 
-export async function probeFreeMarketProviders(): Promise<FreeMarketProviderProbe[]> {
+export async function probeFreeMarketProviders(
+	providers:Pick<FreeMarketProviderConfig,'coingeckoApiKey'>={},
+): Promise<FreeMarketProviderProbe[]> {
 	const probes: Array<{source: string; symbol: string; run: () => Promise<FreeQuote | null>}> = [
 		{source: 'Binance', symbol: 'BTC', run: () => quoteBinance('BTC')},
-		{source: 'CoinGecko', symbol: 'ETH', run: () => quoteCoinGecko('ETH')},
+		{source: 'CoinGecko', symbol: 'ETH', run: () => quoteCoinGecko('ETH',providers.coingeckoApiKey)},
 		{source: 'Frankfurter', symbol: 'EURUSD', run: () => quoteFrankfurter('EURUSD')},
 		{source: 'Yahoo Finance', symbol: 'SPX', run: () => quoteYahoo('SPX')},
 		{source: 'Stooq', symbol: 'AAPL', run: () => quoteStooq('AAPL')},

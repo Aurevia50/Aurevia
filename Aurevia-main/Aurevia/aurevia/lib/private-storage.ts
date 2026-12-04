@@ -4,7 +4,7 @@ import {supabaseApiKeyHeaders} from './supabase-api-key-headers';
 
 export type PrivateStorageArea='kyc'|'avatar'|'receipt'|'support'|'clientStory'|'story'|'tax';
 
-type StorageConfiguration={baseUrl:string;serviceKey?:string;request?:(path:string,init?:RequestInit)=>Promise<Response>};
+type StorageConfiguration={baseUrl:string;serviceKey?:string;authorizationKey?:string;request?:(path:string,init?:RequestInit)=>Promise<Response>};
 type AreaConfiguration={bucket:string;maxBytes:number;maxBytesByMime?:Readonly<Record<string,number>>;mimeTypes:readonly string[];legacyPrefix:string};
 
 const areas:Record<PrivateStorageArea,AreaConfiguration>={
@@ -16,6 +16,10 @@ const areas:Record<PrivateStorageArea,AreaConfiguration>={
 	story:{bucket:'stories',maxBytes:50*1024*1024,maxBytesByMime:{'image/jpeg':5*1024*1024,'image/png':5*1024*1024,'image/webp':5*1024*1024},mimeTypes:['image/jpeg','image/png','image/webp','video/mp4','video/webm'],legacyPrefix:'stories'},
 	tax:{bucket:'tax-documents',maxBytes:12*1024*1024,mimeTypes:['application/pdf','image/jpeg','image/png','image/webp'],legacyPrefix:'tax'},
 };
+
+export function getPrivateStorageBucketNames(){
+	return [...new Set(Object.values(areas).map(area=>area.bucket))];
+}
 
 const extensionByMime:Record<string,string>={
 	'application/pdf':'pdf',
@@ -36,17 +40,19 @@ const privateBucketCache=new Map<string,{expiresAt:number;promise:Promise<void>}
 
 function configuration():StorageConfiguration{
 	const config=getServerConfiguration().supabase;
-	if(!config.url||!config.serviceRoleKey)throw new PrivateStorageError('Private file storage is not configured. Contact the administrator to set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY) in Render.',503);
+	if(!config.url||!config.serviceRoleKey)throw new PrivateStorageError('Private file storage is not configured. Set SUPABASE_URL and a valid SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY in the server environment.',503);
+	if(!config.storageAuthorizationKey)throw new PrivateStorageError('Private Supabase Storage requires SUPABASE_SERVICE_ROLE_KEY to contain a legacy service_role JWT for Authorization. A modern sb_secret API key alone is not sufficient.',503);
 	try{
 		const parsed=new URL(config.url);
 		const isLocalHttp=parsed.protocol==='http:'&&['localhost','127.0.0.1','::1'].includes(parsed.hostname);
 		if((parsed.protocol!=='https:'&&!isLocalHttp)||parsed.username||parsed.password||parsed.pathname!=='/'||parsed.search||parsed.hash)throw new PrivateStorageError('Private file storage URL is invalid.',503);
 	}catch{throw new PrivateStorageError('Private file storage URL is invalid.',503)}
-	return {baseUrl:config.url,serviceKey:config.serviceRoleKey};
+	return {baseUrl:config.url,serviceKey:config.serviceRoleKey,authorizationKey:config.storageAuthorizationKey};
 }
 
 function storageFetch(config:StorageConfiguration,path:string,init:RequestInit={},contentType?:string){
 	const headers=config.serviceKey?supabaseApiKeyHeaders(config.serviceKey,init.headers):new Headers(init.headers);
+	if(config.authorizationKey)headers.set('Authorization',`Bearer ${config.authorizationKey}`);
 	if(contentType)headers.set('Content-Type',contentType);
 	if(config.request)return config.request(path,{...init,headers});
 	if(!config.serviceKey)throw new PrivateStorageError('Private file storage is not configured.',503);
@@ -101,6 +107,12 @@ async function storageTarget(area:PrivateStorageArea,key:string){
 			if(error instanceof Error&&error.message==='KYC_STORAGE_CONFIGURATION_MISSING'){
 				throw new PrivateStorageError('KYC evidence storage is not configured. Set KYC_SUPABASE_URL and KYC_SUPABASE_SERVICE_ROLE_KEY (or KYC_SUPABASE_SECRET_KEY).',503);
 			}
+			if(error instanceof Error&&error.message==='KYC_STORAGE_KEY_CONFIGURATION_INVALID'){
+				throw new PrivateStorageError('KYC private storage requires KYC_SUPABASE_SECRET_KEY to be an sb_secret key or KYC_SUPABASE_SERVICE_ROLE_KEY to be a legacy service_role JWT.',503);
+			}
+			if(error instanceof Error&&error.message==='KYC_STORAGE_AUTHORIZATION_JWT_REQUIRED'){
+				throw new PrivateStorageError('KYC Storage requires a legacy service-role JWT in KYC_SUPABASE_SERVICE_ROLE_KEY for its Authorization header. An sb_secret API key alone is not sufficient.',503);
+			}
 			throw new PrivateStorageError('KYC evidence storage URL is invalid.',503);
 		}
 	}
@@ -117,45 +129,24 @@ async function verifyPrivateBucket(config:StorageConfiguration,bucket:string){
 		let response:Response;
 		try{response=await storageFetch(config,`bucket/${encodeURIComponent(bucket)}`,{cache:'no-store',signal:AbortSignal.timeout(5_000)})}
 		catch{throw new PrivateStorageError('Private file storage is unavailable.',503)}
-		if(response.status===404){
-			let createResponse:Response;
-			try{
-				createResponse=await storageFetch(config,'bucket',{
-					method:'POST',
-					cache:'no-store',
-					signal:AbortSignal.timeout(5_000),
-					body:JSON.stringify({id:bucket,name:bucket,public:false,file_size_limit:areaConfig.maxBytes}),
-				},'application/json');
-			}catch{throw new PrivateStorageError('Private storage bucket could not be created.',503)}
-			if(!createResponse.ok&&createResponse.status!==409)throw new PrivateStorageError(`Private storage bucket could not be created (HTTP ${createResponse.status}).`,503);
-			try{response=await storageFetch(config,`bucket/${encodeURIComponent(bucket)}`,{cache:'no-store',signal:AbortSignal.timeout(5_000)})}
-			catch{throw new PrivateStorageError('Private file storage is unavailable.',503)}
-		}
-		if(!response.ok)throw new PrivateStorageError(response.status===404?'Private storage bucket is missing.':response.status===401||response.status===403?'Server credentials cannot access the private storage bucket.':`Private storage bucket is unavailable (HTTP ${response.status}).`,503);
-		let result=await response.json() as {id?:string;public?:boolean;file_size_limit?:number|null};
+		if(response.status===404)throw new PrivateStorageError(`Required private storage bucket "${bucket}" is missing. Create it in the configured Supabase project and keep it private.`,503);
+		if(!response.ok)throw new PrivateStorageError(storageResponseMessage('bucket check',response.status),503);
+		const result=await response.json() as {id?:string;public?:boolean;file_size_limit?:number|null};
 		if(result.id!==bucket||result.public!==false)throw new PrivateStorageError('Configured file storage bucket must exist and be private.',503);
-		if(bucket==='kyc-evidence'&&typeof result.file_size_limit==='number'&&result.file_size_limit<areaConfig.maxBytes){
-			let updateResponse:Response;
-			try{
-				updateResponse=await storageFetch(config,`bucket/${encodeURIComponent(bucket)}`,{
-					method:'PATCH',
-					cache:'no-store',
-					signal:AbortSignal.timeout(5_000),
-					body:JSON.stringify({file_size_limit:areaConfig.maxBytes}),
-				},'application/json');
-			}catch{throw new PrivateStorageError('KYC evidence storage limit could not be upgraded.',503)}
-			if(!updateResponse.ok)throw new PrivateStorageError(`KYC evidence storage limit could not be upgraded (HTTP ${updateResponse.status}).`,503);
-			try{response=await storageFetch(config,`bucket/${encodeURIComponent(bucket)}`,{cache:'no-store',signal:AbortSignal.timeout(5_000)})}
-			catch{throw new PrivateStorageError('KYC evidence storage is unavailable after updating its size limit.',503)}
-			if(!response.ok)throw new PrivateStorageError(`KYC evidence storage is unavailable after updating its size limit (HTTP ${response.status}).`,503);
-			result=await response.json() as {id?:string;public?:boolean;file_size_limit?:number|null};
-			if(result.id!==bucket||result.public!==false||typeof result.file_size_limit!=='number'||result.file_size_limit<areaConfig.maxBytes){
-				throw new PrivateStorageError('KYC evidence storage limit could not be verified.',503);
-			}
-		}
+		if(typeof result.file_size_limit==='number'&&result.file_size_limit<areaConfig.maxBytes)throw new PrivateStorageError(`Private storage bucket "${bucket}" has a file-size limit below the required ${areaConfig.maxBytes} bytes. Ask an administrator to adjust the bucket configuration.`,503);
 	})().catch(error=>{privateBucketCache.delete(cacheKey);throw error});
 	privateBucketCache.set(cacheKey,{expiresAt:Date.now()+60_000,promise});
 	return promise;
+}
+
+function storageResponseMessage(operation:string,status:number){
+	if(status===400)return `Private Storage rejected the ${operation} request (HTTP 400). Confirm the project URL, API key, legacy service_role JWT, and request configuration.`;
+	if(status===401)return `Private Storage rejected server authentication during the ${operation} (HTTP 401). Verify the configured project credentials.`;
+	if(status===403)return `Private Storage denied the ${operation} (HTTP 403). Verify service-role permissions and bucket configuration.`;
+	if(status===404)return `The required private Storage bucket or object was not found during the ${operation} (HTTP 404).`;
+	if(status===429)return `Private Storage rate-limited the ${operation} (HTTP 429). Retry after the provider cooldown.`;
+	if(status>=500)return `Private Storage is temporarily unavailable during the ${operation} (HTTP ${status}).`;
+	return `Private Storage rejected the ${operation} (HTTP ${status}). Verify bucket configuration and request parameters.`;
 }
 
 function objectPath(bucket:string,key:string){
@@ -173,7 +164,24 @@ export async function uploadPrivateObject(area:PrivateStorageArea,ownerId:string
 	let response:Response;
 	try{response=await storageFetch(config,objectPath(bucket,key),{method:'POST',headers:{'x-upsert':'false'},body:new Uint8Array(bytes)},contentType)}
 	catch{throw new PrivateStorageError('Private file storage is unavailable.',503)}
-	if(!response.ok)throw new PrivateStorageError(response.status===413?'Uploaded file is too large.':'Private file upload failed.',response.status===413?413:502);
+	if(!response.ok){
+		let providerCode:string|undefined;
+		try{
+			const body=await response.clone().json() as Record<string,unknown>;
+			const code=body.code??body.errorCode??body.error_code??body.error;
+			if(typeof code==='string'){
+				const normalized=code.toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,64);
+				if(/^[A-Z][A-Z0-9_]{1,63}$/.test(normalized))providerCode=normalized;
+			}
+		}catch(error){
+			if(!(error instanceof SyntaxError))throw error;
+		}
+		console.error('[private-storage] Upload rejected.',{
+			httpStatus:response.status,
+			...(providerCode?{providerCode}:{}),
+		});
+		throw new PrivateStorageError(response.status===413?'Uploaded file is too large.':storageResponseMessage('upload',response.status),response.status===413?413:502);
+	}
 }
 
 export async function deletePrivateObject(area:PrivateStorageArea,ownerId:string,key:string){
@@ -200,7 +208,7 @@ export async function createPrivateSignedUrl(area:PrivateStorageArea,ownerId:str
 	let response:Response;
 	try{response=await storageFetch(config,`object/sign/${encodeURIComponent(bucket)}/${path}`,{method:'POST',headers:{'Cache-Control':'no-store'},body:JSON.stringify({expiresIn})},'application/json')}
 	catch{throw new PrivateStorageError('Private file storage is unavailable.',503)}
-	if(!response.ok)throw new PrivateStorageError('Private file is unavailable.',502);
+	if(!response.ok)throw new PrivateStorageError(storageResponseMessage('signed URL request',response.status),502);
 	const result=await response.json() as {signedURL?:string;signedUrl?:string};
 	const signedPath=result.signedURL||result.signedUrl;
 	if(!signedPath)throw new PrivateStorageError('Private file is unavailable.',502);
@@ -216,5 +224,5 @@ export async function createPrivateSignedUrl(area:PrivateStorageArea,ownerId:str
 
 export function isPrivateStorageConfigured(){
 	const config=getServerConfiguration().supabase;
-	return Boolean(config.url&&config.serviceRoleKey);
+	return Boolean(config.url&&config.serviceRoleKey&&config.storageAuthorizationKey);
 }

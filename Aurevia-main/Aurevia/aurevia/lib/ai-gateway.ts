@@ -290,7 +290,23 @@ export async function getAiEngineStatus(){
 	const providers:Array<AiProvider>=['openai','openrouter','gemini','groq'];
 	const results=await Promise.all(providers.map(async provider=>{
 		if(provider==='openai')return {provider,status:'DISABLED' as const,model:null,availableModels:0,detail:'Disabled by the free-only AI policy; OpenAI API model pricing is not verifiable as zero-cost.'};
-		const key=await resolvedProviderKey(provider);
+		let key:string;
+		try{key=await resolvedProviderKey(provider);}
+		catch(error){
+			const missingEncryptionKey=error instanceof Error&&error.message==='AI_SECRETS_ENCRYPTION_KEY_REQUIRED';
+			const storedCredentialUnreadable=error instanceof Error&&
+				(error.message==='AI_CREDENTIAL_RECORD_INVALID'||error.message==='AI_CREDENTIAL_DECRYPTION_FAILED');
+			if(!missingEncryptionKey&&!storedCredentialUnreadable)throw error;
+			return {
+				provider,
+				status:'CONFIGURATION_REQUIRED' as const,
+				model:provider===primary?modelFor(provider):null,
+				availableModels:0,
+				detail:missingEncryptionKey
+					?'The stored provider credential cannot be decrypted because AI_SECRETS_ENCRYPTION_KEY is missing or invalid; restore the original server-side key.'
+					:'The stored provider credential could not be decrypted. Restore the original server-side encryption key or re-enter the provider credential.',
+			};
+		}
 		if(!key)return {provider,status:'MISSING_CREDENTIALS' as const,model:provider===primary?modelFor(provider):null,availableModels:0,detail:'No server-side provider credential is configured.'};
 		try{
 			const models=await listModels(provider);
