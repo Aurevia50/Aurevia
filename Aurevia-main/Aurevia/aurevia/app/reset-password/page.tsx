@@ -39,7 +39,7 @@ export default function ResetPassword(){
 		<Nav/>
 		<main className="auth-scene">
 			<section className="auth-card auth-recovery-card" aria-labelledby="reset-title">
-				<Link href="/" className="auth-brand" aria-label="Aurevia home">
+				<Link href="/" className="auth-brand">
 					<Image src="/aurevia-logo.png" alt="" width={52} height={52} priority/>
 					<span className="brand-copy"><strong>Aurevia</strong><small>EXCHANGE</small></span>
 				</Link>

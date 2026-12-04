@@ -400,7 +400,7 @@ function DashboardSidebar({name,tier}:{name:string;tier:string}){
 		{href:'/settings',label:'Settings',icon:ShieldCheck},
 	];
 	return <aside className="dashboard-sidebar" aria-label="Dashboard navigation">
-		<Link href="/" className="dashboard-sidebar-brand" title="Aurevia home" aria-label="Aurevia home"><Image src="/aurevia-logo.png" alt="Aurevia" width={36} height={36}/></Link>
+		<Link href="/" className="dashboard-sidebar-brand" title="Aurevia Exchange home" aria-label="Aurevia Exchange home"><Image src="/aurevia-logo.png" alt="Aurevia" width={36} height={36}/></Link>
 		<span className="dashboard-sidebar-label">WORKSPACE</span>
 		<nav>{items.map(({href,label,icon:Icon})=><Link key={href} href={href} aria-current={href==='/dashboard'?'page':undefined} className={href==='/dashboard'?'is-active':''}><Icon size={17}/><span>{label}</span>{href==='/dashboard'&&<i aria-hidden="true"/>}</Link>)}</nav>
 		<div className="dashboard-sidebar-profile"><span>{initial}</span><div><b>{name||'Account'}</b><AccountTierBadge tier={tier}/></div></div>

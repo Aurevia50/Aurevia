@@ -10,6 +10,12 @@ async function expectAccessible(page:import('@playwright/test').Page,label:strin
 }
 
 test('signup, dashboard, and admin pages pass axe accessibility checks',async({page})=>{
+	for(const route of ['/','/login','/terms']){
+		await page.goto(route);
+		await waitForStartup(page);
+		await expectAccessible(page,`public route ${route}`);
+	}
+
 	await page.goto('/register');
 	await waitForStartup(page);
 	await expectAccessible(page,'signup');
