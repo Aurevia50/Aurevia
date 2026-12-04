@@ -5,21 +5,18 @@ const stories=[
 	{id:'story-two',displayName:'Aurevia Client Two',country:'Ghana',cityOrRegion:'Accra',title:'A helpful platform',quote:'The second customer experience.',imageReference:null,imageUrl:null,rating:4,verifiedClientStory:false},
 ];
 
-test('homepage client testimonials rotate automatically and navigation controls work',async({page})=>{
-	await page.emulateMedia({reducedMotion:'no-preference'});
+test('homepage client testimonials show as a gallery',async({page})=>{
 	await page.route('**/api/client-stories',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(stories)}));
 	await page.goto('/');
-	await expect(page.locator('.client-story-swiper .swiper-slide-active .client-story-quote')).toContainText('The first customer experience.');
-	await expect(page.locator('.client-story-swiper .swiper-slide-active .client-story-monogram[aria-label="Initial for Aurevia Client One"]')).toHaveText('A');
-	await expect.poll(async()=>page.locator('.client-story-swiper .swiper-slide-active .client-story-quote').innerText(),{timeout:15_000}).toContain('The second customer experience.');
-	await page.getByRole('button',{name:'Previous testimonial'}).click();
-	await expect(page.locator('.client-story-swiper .swiper-slide-active .client-story-quote')).toContainText('The first customer experience.');
-	await page.getByRole('button',{name:'Next testimonial'}).click();
-	await expect(page.locator('.client-story-swiper .swiper-slide-active .client-story-quote')).toContainText('The second customer experience.');
+	const gallery=page.locator('.client-story-home-gallery');
+	await expect(gallery).toBeVisible();
+	await expect(gallery.locator('.client-testimonial-card')).toHaveCount(2);
+	await expect(gallery).toContainText('The first customer experience.');
+	await expect(gallery).toContainText('The second customer experience.');
+	await expect(gallery.locator('.client-story-swiper')).toHaveCount(0);
 });
 
 test('testimonial feed failures can be retried without reloading the homepage',async({page})=>{
-	await page.emulateMedia({reducedMotion:'reduce'});
 	let attempts=0;
 	await page.route('**/api/client-stories',route=>{
 		attempts++;
@@ -29,7 +26,7 @@ test('testimonial feed failures can be retried without reloading the homepage',a
 	await page.goto('/');
 	await expect(page.locator('.client-stories-rotator [role="alert"]')).toContainText('Stories temporarily unavailable.');
 	await page.getByRole('button',{name:'Retry stories'}).click();
-	await expect(page.locator('.client-story-swiper .swiper-slide-active .client-story-quote')).toContainText('The first customer experience.');
+	await expect(page.locator('.client-story-home-gallery blockquote')).toContainText('The first customer experience.');
 });
 
 test('Aurevia TV rotates published client testimonies when no video programmes are available',async({page})=>{

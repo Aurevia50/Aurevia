@@ -5514,6 +5514,7 @@ html[data-theme="light"] .user-dashboard-page .stories-section{border-color:#dbe
 .client-stories-page-heading .client-story-verified-views--featured strong{font-size:22px;letter-spacing:-.03em}
 .client-stories-page-heading .client-story-verified-views--featured span{color:#d8dfd8}
 .client-testimonials-grid{columns:3 280px;column-gap:18px}
+.client-story-home-gallery{margin-top:20px}
 .client-testimonial-card{display:flex;width:100%;min-width:0;flex-direction:column;break-inside:avoid;margin:0 0 18px;overflow:hidden;border:1px solid rgba(197,164,107,.17);border-radius:14px;background:linear-gradient(155deg,rgba(17,29,22,.96),rgba(8,14,10,.99));box-shadow:0 15px 38px rgba(0,0,0,.2)}
 .client-testimonial-photo{position:relative;display:grid;width:100%;min-width:0;min-height:0;aspect-ratio:4/3;place-items:center;overflow:hidden;border:0;border-radius:0;background:radial-gradient(ellipse at 50% 30%,rgba(197,164,107,.14),transparent 65%),#101a14}
 .client-testimonial-card:nth-child(6n+1) .client-testimonial-photo{aspect-ratio:4/5}
