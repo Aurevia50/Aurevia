@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {useSession} from 'next-auth/react';
 import {Activity,Bot,ChevronDown,Clock3,LoaderCircle,Send,ShieldAlert,TicketCheck} from 'lucide-react';
 import Nav from '@/components/Nav';
+import {appendEncryptedPrivateFile,encryptPrivateFileUpload,loadPrivateFileEncryptionContext,openPrivateFile,maxPrivateEvidenceBytes} from '@/lib/private-file-client';
 
 type NovaMarketData={symbol:string;provider:string|null;status:string;asOf:string|null;timeframe:string|null};
 type ChatMessage={speaker:'user'|'nova';text:string;contextSafe?:boolean;marketData?:NovaMarketData};
@@ -99,7 +100,17 @@ export default function SupportExperience(){
 		event.preventDefault();if(status!=='authenticated'||busy)return;
 		setBusy(true);setError('');setNotice('');
 		try{
-			const body=new FormData();body.append('action',isComplaint?'complaint':'ticket');body.append('category',complaintCategory);body.append('subject',subject);body.append('message',ticketMessage);if(transactionId)body.append('transactionId',transactionId);if(ticketAttachment)body.append('file',ticketAttachment);
+			const body=new FormData();body.append('action',isComplaint?'complaint':'ticket');body.append('category',complaintCategory);body.append('subject',subject);body.append('message',ticketMessage);if(transactionId)body.append('transactionId',transactionId);
+			if(ticketAttachment){
+				const userId=data?.user?.id;
+				if(!userId)throw new Error('Sign in again before uploading a support attachment.');
+				const context=await loadPrivateFileEncryptionContext(userId);
+				const encrypted=await encryptPrivateFileUpload(ticketAttachment,userId,'support',context,{
+					maxBytes:maxPrivateEvidenceBytes,
+					allowedMimeTypes:['application/pdf','image/jpeg','image/png','image/webp'],
+				});
+				appendEncryptedPrivateFile(body,'file','privateFileEncryption',encrypted);
+			}
 			const response=await fetch('/api/support/ticket',{method:'POST',body});
 			const result=await response.json();if(!response.ok)throw new Error(result.error||'Unable to create support ticket.');
 			const delivery=result.emailDelivery==='sent'?'Support email sent.':result.emailDelivery==='failed'?'Email delivery failed; the ticket is still available in the admin queue.':'Email is not configured; the ticket is still available in the admin queue.';
@@ -120,7 +131,11 @@ export default function SupportExperience(){
 	}
 
 	async function openAttachment(conversationId:string){
-		try{const response=await fetch(`/api/support/${encodeURIComponent(conversationId)}/attachment`,{cache:'no-store'});const result=await response.json();if(!response.ok)throw new Error(result.error||'Attachment unavailable.');window.open(result.url,'_blank','noopener,noreferrer')}
+		try{
+			const userId=data?.user?.id;
+			if(!userId)throw new Error('Sign in again to view this attachment.');
+			await openPrivateFile(`/api/support/${encodeURIComponent(conversationId)}/attachment`,userId,userId,'support');
+		}
 		catch(exception){setError(exception instanceof Error?exception.message:'Attachment unavailable.')}
 	}
 

@@ -478,8 +478,51 @@ model User {
 
   tierReviews TierUpgradeRequest[] @relation("TierRequestReviewer")
   avatarKey   String?
+  avatarEncryptionVersion Int?
+  encryptionIdentities UserEncryptionIdentity[]
+  privateFileEnvelopes PrivateFileKeyEnvelope[] @relation("PrivateFileEnvelopeOwner")
 
   @@index([phone])
+}
+
+model UserEncryptionIdentity {
+  id                    String                   @id @default(cuid())
+  userId                String
+  user                  User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  version               Int                      @default(1)
+  algorithm             String                   @default("RSA-OAEP-3072-SHA256") @db.VarChar(64)
+  publicKey             String                   @db.Text
+  recoveryCiphertext    String                   @db.Text
+  recoverySalt          String                   @db.VarChar(64)
+  recoveryIv            String                   @db.VarChar(64)
+  recoveryIterations    Int                      @default(600000)
+  recoveryVersion       Int                      @default(1)
+  createdAt             DateTime                 @default(now())
+  revokedAt             DateTime?
+  fileKeyEnvelopes      PrivateFileKeyEnvelope[] @relation("EnvelopeRecipient")
+
+  @@unique([userId, version])
+  @@index([userId, revokedAt])
+}
+
+model PrivateFileKeyEnvelope {
+  id                  String                @id @default(cuid())
+  ownerId             String
+  owner               User                  @relation("PrivateFileEnvelopeOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  area                String                @db.VarChar(32)
+  storageKey          String                @db.VarChar(255)
+  recipientIdentityId String
+  recipientIdentity   UserEncryptionIdentity @relation("EnvelopeRecipient", fields: [recipientIdentityId], references: [id], onDelete: Cascade)
+  envelopeVersion     Int                   @default(1)
+  wrappedFileKey      String                @db.Text
+  contentType         String?               @db.VarChar(128)
+  originalSize        Int?
+  createdAt           DateTime              @default(now())
+  revokedAt           DateTime?
+
+  @@unique([area, storageKey, recipientIdentityId])
+  @@index([recipientIdentityId, area, revokedAt])
+  @@index([ownerId, area, storageKey])
 }
 
 model TermsAcceptance {

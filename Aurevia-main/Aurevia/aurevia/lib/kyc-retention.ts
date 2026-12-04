@@ -102,7 +102,7 @@ async function archivePurgedEvidence(cases:ClaimedCase[],deletedDocumentIds:stri
 		if(currentCases.length!==cases.length)throw new Error('KYC_RETENTION_CLAIM_LOST');
 		const documents=await tx.kycDocument.findMany({
 			where:{verificationId:{in:ids},kind:{in:retainedEvidenceKinds}},
-			select:{id:true,verificationId:true,userId:true},
+			select:{id:true,verificationId:true,userId:true,storageKey:true},
 		});
 		const expectedDocuments=deletedDocumentIds.flat();
 		if(documents.length!==expectedDocuments.length||documents.some(document=>
@@ -110,6 +110,7 @@ async function archivePurgedEvidence(cases:ClaimedCase[],deletedDocumentIds:stri
 			throw new Error('KYC_RETENTION_DOCUMENT_SET_CHANGED');
 		}
 		const documentIds=expectedDocuments;
+		const storageKeys=documents.map(document=>document.storageKey);
 		const auditLogs=await tx.auditLog.findMany({
 			where:{OR:[
 				{entity:'KYC_VERIFICATION',entityId:{in:ids}},
@@ -162,6 +163,7 @@ async function archivePurgedEvidence(cases:ClaimedCase[],deletedDocumentIds:stri
 			if(retentionEvents.length)await tx.kycRetentionEvent.createMany({data:retentionEvents});
 		}
 		if(documentIds.length){
+			await tx.privateFileKeyEnvelope.deleteMany({where:{area:'kyc',storageKey:{in:storageKeys}}});
 			const deleted=await tx.kycDocument.deleteMany({where:{id:{in:documentIds},verificationId:{in:ids},kind:{in:retainedEvidenceKinds}}});
 			if(deleted.count!==documentIds.length)throw new Error('KYC_RETENTION_DOCUMENT_SET_CHANGED');
 		}

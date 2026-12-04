@@ -2,7 +2,9 @@
 
 import {useEffect,useState} from 'react';
 import {ArrowDown,ArrowUp,ExternalLink,RefreshCw,Trash2} from 'lucide-react';
+import {useSession} from 'next-auth/react';
 import {formatUsd} from '@/lib/currency-format';
+import {openPrivateFile} from '@/lib/private-file-client';
 
 type FundingRecord={id:string;type:string;method:string;amount:string|number;creditedAmount:string|number|null;creditedCurrency:string|null;feeAmount:string|number|null;feePercent:string|number|null;currency:string;status:string;accountMode:string;transactionReference:string|null;referenceInfo:string|null;senderInfo:string|null;destinationInfo:string|null;network:string|null;note:string|null;verifiedAt:string|null;createdAt:string;reviewedAt:string|null;settledAt:string|null;settlementReference:string|null;hasReceipt:boolean;user:{id:string;name:string|null;email:string};paymentMethod:{name:string}|null};
 type Result={items:FundingRecord[];total:number;page:number;pageSize:number;totalPages:number};
@@ -11,6 +13,7 @@ type Props={title:string;description:string;type:'DEPOSIT'|'WITHDRAWAL';initialS
 const statuses=['PENDING','PENDING_REVIEW','PROCESSING','APPROVED','COMPLETED','REJECTED','FAILED','CANCELLED','REVERSED'];
 
 export default function AdminFundingRecordsPanel({title,description,type,initialStatuses}:Props){
+	const {data:session}=useSession();
 	const [result,setResult]=useState<Result>({items:[],total:0,page:1,pageSize:25,totalPages:0});
 	const [status,setStatus]=useState(initialStatuses);
 	const [search,setSearch]=useState('');
@@ -41,9 +44,10 @@ export default function AdminFundingRecordsPanel({title,description,type,initial
 
 	async function openReceipt(id:string){
 		try{
-			const response=await fetch(`/api/admin/funding/${encodeURIComponent(id)}/receipt`,{cache:'no-store'});
-			const data=await response.json();if(!response.ok)throw new Error(data.error||'Receipt unavailable.');
-			window.open(data.url,'_blank','noopener,noreferrer');
+			const readerId=session?.user?.id;
+			const ownerId=result.items.find(item=>item.id===id)?.user.id;
+			if(!readerId||!ownerId)throw new Error('Sign in again to review this receipt.');
+			await openPrivateFile(`/api/admin/funding/${encodeURIComponent(id)}/receipt`,ownerId,readerId,'receipt');
 		}catch(exception){setError(exception instanceof Error?exception.message:'Receipt unavailable.')}
 	}
 

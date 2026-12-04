@@ -78,6 +78,7 @@ export async function DELETE(request:Request){
 		const file=await db.$transaction(async tx=>{
 			const current=await tx.supportConversation.findUnique({where:{id:input.conversationId},select:{id:true,userId:true,attachmentKey:true}});
 			if(!current)throw new Error('CONVERSATION_NOT_FOUND');
+			if(current.attachmentKey)await tx.privateFileKeyEnvelope.deleteMany({where:{area:'support',storageKey:current.attachmentKey}});
 			await tx.supportConversation.delete({where:{id:current.id}});
 			await tx.auditLog.create({data:{actorId:admin.id,action:'ADMIN_SUPPORT_CONVERSATION_DELETED',entity:'SUPPORT_CONVERSATION',entityId:current.id}});
 			return current.attachmentKey?{ownerId:current.userId,key:current.attachmentKey}:null;

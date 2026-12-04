@@ -16,6 +16,7 @@ import {DISPLAY_CURRENCIES,isDisplayCurrency} from '@/lib/display-currency';
 import {useDisplayCurrency} from '@/lib/display-currency-context';
 import {calculateWithdrawalAmounts,getWithdrawalEligibilityIssue,MAX_REAL_WITHDRAWAL_USD,MIN_REAL_WITHDRAWAL_USD,REQUIRED_REAL_WITHDRAWAL_RESERVE_USD,WITHDRAWAL_COMMISSION_PERCENT} from '@/lib/withdrawal-fee';
 import {getFundingStatusNotice} from '@/lib/funding-status-notice';
+import {appendEncryptedPrivateFile,loadPrivateFileEncryptionContext,openPrivateFile,encryptPrivateFileUpload,maxPrivateEvidenceBytes} from '@/lib/private-file-client';
 import {useSearchParams} from 'next/navigation';
 
 type PaymentMethod={id:string;name:string;currencies:string[];destination:string|null;instructions:string|null;minimumAmount:string|number;maximumAmount:string|number|null;depositEnabled:boolean;withdrawalEnabled:boolean;requiresNetwork:boolean;demoOnly:boolean};
@@ -287,9 +288,16 @@ export default function WalletExperience(){
 			const headers:HeadersInit={'Idempotency-Key':key};
 			let body:BodyInit;
 			if(type==='DEPOSIT'&&proofFile){
+				const userId=session?.user?.id;
+				if(!userId)throw new Error('Sign in again before uploading funding evidence.');
+				const context=await loadPrivateFileEncryptionContext(userId);
+				const encrypted=await encryptPrivateFileUpload(proofFile,userId,'receipt',context,{
+					maxBytes:maxPrivateEvidenceBytes,
+					allowedMimeTypes:['image/jpeg','image/png','image/webp'],
+				});
 				const form=new FormData();
 				form.append('payload',JSON.stringify(payload));
-				form.append('evidence',proofFile);
+				appendEncryptedPrivateFile(form,'evidence','evidenceEncryption',encrypted);
 				body=form;
 			}else{
 				headers['content-type']='application/json';
@@ -310,7 +318,14 @@ export default function WalletExperience(){
 		const file=receiptFiles[request.id];if(!file||receiptBusy)return;
 		setReceiptBusy(request.id);setError('');setMessage('');
 		try{
-			const body=new FormData();body.append('file',file);
+			const userId=session?.user?.id;
+			if(!userId)throw new Error('Sign in again before uploading a receipt.');
+			const context=await loadPrivateFileEncryptionContext(userId);
+			const encrypted=await encryptPrivateFileUpload(file,userId,'receipt',context,{
+				maxBytes:maxPrivateEvidenceBytes,
+				allowedMimeTypes:['application/pdf','image/jpeg','image/png','image/webp'],
+			});
+			const body=new FormData();appendEncryptedPrivateFile(body,'file','privateFileEncryption',encrypted);
 			const response=await fetch(`/api/wallet/${encodeURIComponent(request.id)}/receipt`,{method:'POST',body});
 			const result=await response.json();if(!response.ok)throw new Error(result.error||'Receipt upload failed.');
 			const delivery=result.emailDelivery==='sent'?'Support email sent.':result.emailDelivery==='failed'?'Support email failed; admin notification is recorded.':'Email is not configured; admin notification is recorded.';
@@ -321,9 +336,9 @@ export default function WalletExperience(){
 
 	async function openReceipt(requestId:string){
 		try{
-			const response=await fetch(`/api/wallet/${encodeURIComponent(requestId)}/receipt`,{cache:'no-store'});
-			const result=await response.json();if(!response.ok)throw new Error(result.error||'Receipt unavailable.');
-			window.open(result.url,'_blank','noopener,noreferrer');
+			const userId=session?.user?.id;
+			if(!userId)throw new Error('Sign in again to view this receipt.');
+			await openPrivateFile(`/api/wallet/${encodeURIComponent(requestId)}/receipt`,userId,userId,'receipt');
 		}catch(exception){setError(exception instanceof Error?exception.message:'Receipt unavailable.')}
 	}
 

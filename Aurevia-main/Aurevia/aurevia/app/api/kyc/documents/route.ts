@@ -4,20 +4,14 @@ import {requireUser} from '@/lib/auth';
 import {db} from '@/lib/db';
 import {createNotification} from '@/lib/notifications';
 import {enqueueKycEmail} from '@/lib/kyc-email-outbox';
-import {createPrivateObjectKey,deletePrivateObject,hasMatchingFileExtension,PrivateStorageError,uploadPrivateObject} from '@/lib/private-storage';
+import {createPrivateObjectKey,deletePrivateObject,PrivateStorageError,uploadPrivateObject} from '@/lib/private-storage';
+import {encryptedFileOverheadBytes} from '@/lib/file-encryption';
+import {createPrivateFileKeyEnvelopeRows,parsePrivateFileUploadMetadata,PrivateFileEncryptionError} from '@/lib/private-file-server';
 import {rateLimit} from '@/lib/rate-limit';
 
 const maxBytes=8*1024*1024;
 const allowedTypes=new Set(['image/jpeg','image/png','image/webp','application/pdf']);
 const allowedKinds=new Set(['PROOF_OF_ADDRESS']);
-
-function detectMime(bytes:Buffer){
-  if(bytes.length>=5&&bytes.subarray(0,5).toString()==='%PDF-')return 'application/pdf';
-	if(bytes.length>=8&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return 'image/png';
-	if(bytes.length>=3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff)return 'image/jpeg';
-	if(bytes.length>=12&&bytes.subarray(0,4).toString()==='RIFF'&&bytes.subarray(8,12).toString()==='WEBP')return 'image/webp';
-	return null;
-}
 
 export async function GET(){
   try{
@@ -45,18 +39,23 @@ export async function POST(request:Request){
   rateLimit(`kyc-document-upload:${user.id}`,5,60*60_000);
   if(await db.kycDocument.count({where:{userId:user.id}})>=10)throw new Error('DOCUMENT_LIMIT_REACHED');
   const contentLength=Number(request.headers.get('content-length')||0);
-  if(contentLength>maxBytes+64*1024)return NextResponse.json({error:'Identity document must be 8 MB or smaller.'},{status:413});
+  if(contentLength>maxBytes+256*1024)return NextResponse.json({error:'Identity document must be 8 MB or smaller.'},{status:413});
   const form=await request.formData();
   const file=form.get('file');
   const kind=form.get('kind');
-  if(!(file instanceof File)||file.size===0||file.size>maxBytes)throw new Error('INVALID_FILE');
+  if(!(file instanceof File)||file.size<encryptedFileOverheadBytes||file.size>maxBytes+encryptedFileOverheadBytes)throw new Error('INVALID_FILE');
+  if(file.type!=='application/octet-stream'||!file.name.endsWith('.enc'))throw new Error('INVALID_ENCRYPTED_FILE');
   if(!allowedKinds.has(String(kind)))throw new Error('INVALID_DOCUMENT_TYPE');
+  let encryptionInput:unknown;
+  try{encryptionInput=JSON.parse(String(form.get('privateFileEncryption')||''))}
+  catch{throw new Error('INVALID_ENCRYPTION_METADATA')}
   const bytes=Buffer.from(await file.arrayBuffer());
-  const mime=detectMime(bytes);
-  if(!mime||!allowedTypes.has(mime)||mime!==file.type||!hasMatchingFileExtension(file.name,mime))throw new Error('INVALID_FILE_TYPE');
-    const documentStorageKey=createPrivateObjectKey('kyc',user.id,mime);
+  const encryption=parsePrivateFileUploadMetadata(encryptionInput,'kyc',bytes.length);
+  if(!allowedTypes.has(encryption.contentType)||encryption.originalSize>maxBytes)throw new Error('INVALID_FILE_TYPE');
+    const documentStorageKey=createPrivateObjectKey('kyc',user.id,'application/octet-stream');
     storageKey=documentStorageKey;
-    await uploadPrivateObject('kyc',user.id,documentStorageKey,bytes,mime);
+    const keyEnvelopeRows=await createPrivateFileKeyEnvelopeRows(user.id,'kyc',documentStorageKey,encryption);
+    await uploadPrivateObject('kyc',user.id,documentStorageKey,bytes,'application/octet-stream');
     storageUploaded=true;
   const document=await db.$transaction(async tx=>{
     const current=await tx.user.findUniqueOrThrow({where:{id:user.id},select:{kycStatus:true,approvedTier:true,accountMode:true,status:true,kyc:{select:{address:true}}}});
@@ -65,8 +64,9 @@ export async function POST(request:Request){
     if(kind==='PROOF_OF_ADDRESS'){
       if(current.approvedTier<2||current.kycStatus!=='APPROVED'||!current.kyc?.address?.trim())throw new Error('TIER_3_PREREQUISITES_REQUIRED');
     }
-    const filename=file.name.replace(/[\u0000-\u001f\u007f]/g,'').slice(0,255)||'identity-document';
-    const created=await tx.kycDocument.create({data:{userId:user.id,kind:String(kind),filename,storageKey:documentStorageKey,mimeType:mime,size:bytes.length,status:'SUBMITTED'}});
+    const filename=encryption.fileName.replace(/[\u0000-\u001f\u007f]/g,'').slice(0,255)||'identity-document';
+    const created=await tx.kycDocument.create({data:{userId:user.id,kind:String(kind),filename,storageKey:documentStorageKey,mimeType:encryption.contentType,size:encryption.originalSize,status:'SUBMITTED'}});
+    await tx.privateFileKeyEnvelope.createMany({data:keyEnvelopeRows});
     const dedupeKey=`kyc-document:${created.id}:submitted`;
     await createNotification(tx,{userId:user.id,type:NotificationType.KYC,title:'Proof of address submitted',message:'Your proof of address was stored securely and is awaiting administrator review.',dedupeKey,actionUrl:'/kyc'});
    await enqueueKycEmail(tx,user.id,'DOCUMENT_SUBMITTED',dedupeKey);
@@ -79,6 +79,9 @@ export async function POST(request:Request){
   if(error instanceof Error&&error.message==='ACCOUNT_UNAVAILABLE')return NextResponse.json({error:'This account is unavailable.'},{status:403});
   if(error instanceof Error&&error.message==='REAL_MODE_REQUIRED')return NextResponse.json({error:'Identity verification is available in REAL mode only.'},{status:403});
   if(error instanceof PrivateStorageError)return NextResponse.json({error:error.message},{status:error.status});
+  if(error instanceof PrivateFileEncryptionError)return NextResponse.json({error:error.message},{status:error.status});
+  if(error instanceof Error&&error.message==='INVALID_ENCRYPTION_METADATA')return NextResponse.json({error:'Encrypt the identity document in your browser before uploading.'},{status:415});
+  if(error instanceof Error&&error.message==='INVALID_ENCRYPTED_FILE')return NextResponse.json({error:'Encrypt the identity document in your browser before uploading.'},{status:415});
   if(error instanceof Error&&error.message==='RATE_LIMITED')return NextResponse.json({error:'Too many document uploads. Try again later.'},{status:429});
   if(error instanceof Error&&error.message==='DOCUMENT_LIMIT_REACHED')return NextResponse.json({error:'The account document limit has been reached.'},{status:409});
   if(error instanceof Error&&error.message==='TIER_3_PREREQUISITES_REQUIRED')return NextResponse.json({error:'Complete Aurevia Verify identity review and provide your residential address before uploading proof of address.'},{status:409});

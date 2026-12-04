@@ -2,6 +2,8 @@
 
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import {CheckCircle2,ChevronLeft,ChevronRight,LoaderCircle,RefreshCw,ShieldAlert} from 'lucide-react';
+import {useSession} from 'next-auth/react';
+import {resolvePrivateFileResponse} from '@/lib/private-file-client';
 
 type KycDocument={id:string;kind:string;documentSide:string|null;filename:string;mimeType:string;size:number;status:string;uploadedAt:string;reviewedAt:string|null;reviewNote:string|null};
 type KycCheck={check:string;outcome:string;reason:string};
@@ -32,6 +34,8 @@ const statsLabels:[keyof QueueStats,string][]=[
 ];
 
 export default function AdminKycCasesPanel(){
+	const {data:session}=useSession();
+	const readerId=session?.user?.id;
 	const [queue,setQueue]=useState<QueueResponse|null>(null);
 	const [retentionArchive,setRetentionArchive]=useState<RetentionArchiveResponse|null>(null);
 	const [detail,setDetail]=useState<CaseDetail|null>(null);
@@ -85,6 +89,7 @@ export default function AdminKycCasesPanel(){
 	},[queueQuery]);
 
 	useEffect(()=>{void loadQueue()},[loadQueue]);
+	useEffect(()=>()=>{for(const url of Object.values(documentUrls))if(url.startsWith('blob:'))URL.revokeObjectURL(url)},[documentUrls]);
 
 	const loadRetentionArchive=useCallback(async()=>{
 		setArchiveLoading(true);
@@ -104,19 +109,24 @@ export default function AdminKycCasesPanel(){
 	const loadCase=useCallback(async(id:string)=>{
 		setDetail(null);setDocumentUrls({});setSelectedDocumentIds([]);setReason('');setInternalNote('');setRetentionReason('');setConfirmed(false);
 		try{
+			if(!readerId)throw new Error('Sign in again to review this verification case.');
 			const response=await fetch(`/api/admin/kyc/verifications/${encodeURIComponent(id)}`,{cache:'no-store'});
 			const result=await response.json();
 			if(!response.ok)throw new Error(result.error||'Unable to load this verification case.');
 			setDetail(result);
 			const urls=await Promise.all(result.documents.map(async(document:KycDocument)=>{
 				const fileResponse=await fetch(`/api/admin/kyc/documents/${encodeURIComponent(document.id)}`,{cache:'no-store'});
-				const fileResult=await fileResponse.json();
-				if(!fileResponse.ok)throw new Error(fileResult.error||`Unable to preview ${document.documentSide||document.kind}.`);
-				return [document.id,fileResult.url] as const;
+				if(!fileResponse.ok){
+					let fileError:{error?:string}={};
+					try{fileError=await fileResponse.json()}catch{}
+					throw new Error(fileError.error||`Unable to preview ${document.documentSide||document.kind}.`);
+				}
+				const file=await resolvePrivateFileResponse(fileResponse,result.user.id,readerId,'kyc');
+				return [document.id,file.url] as const;
 			}));
 			setDocumentUrls(Object.fromEntries(urls));
 		}catch(exception){setError(exception instanceof Error?exception.message:'Unable to load this verification case.')}
-	},[]);
+	},[readerId]);
 
 	async function updateLegalHold(verificationId:string,action:'PLACE_HOLD'|'UPDATE_HOLD'|'RELEASE_HOLD'){
 		if(busy||retentionReason.trim().length<3)return;

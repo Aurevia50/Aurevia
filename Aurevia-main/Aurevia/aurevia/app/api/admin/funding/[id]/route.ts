@@ -12,6 +12,7 @@ export async function DELETE(request:Request,{params}:{params:Promise<{id:string
 		const file=await db.$transaction(async tx=>{
 			const current=await tx.fundingRequest.findUnique({where:{id},select:{id:true,userId:true,receiptKey:true}});
 			if(!current)throw new Error('FUNDING_REQUEST_NOT_FOUND');
+			if(current.receiptKey)await tx.privateFileKeyEnvelope.deleteMany({where:{area:'receipt',storageKey:current.receiptKey}});
 			await tx.fundingRequest.delete({where:{id:current.id}});
 			await tx.auditLog.create({data:{actorId:admin.id,action:'ADMIN_FUNDING_REQUEST_DELETED',entity:'FUNDING_REQUEST',entityId:current.id}});
 			return current.receiptKey?{ownerId:current.userId,key:current.receiptKey}:null;

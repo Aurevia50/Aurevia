@@ -2,8 +2,10 @@
 
 import {FormEvent,useCallback,useEffect,useState} from 'react';
 import Link from 'next/link';
+import {useSession} from 'next-auth/react';
 import {ArrowLeft,ExternalLink,RefreshCw,Search,ShieldCheck} from 'lucide-react';
 import AdminNav from '@/components/AdminNav';
+import {openPrivateFile} from '@/lib/private-file-client';
 
 type VerifiedAccount={
 	id:string;email:string;name:string|null;status:'ACTIVE'|'FROZEN'|'SUSPENDED'|'CLOSED';accountMode:'DEMO'|'REAL';approvedTier:number;createdAt:string;
@@ -14,6 +16,7 @@ type VerifiedAccount={
 type Results={items:VerifiedAccount[];total:number;page:number;pageSize:number;totalPages:number};
 
 export default function VerifiedAccounts(){
+	const {data:session}=useSession();
 	const [results,setResults]=useState<Results>({items:[],total:0,page:1,pageSize:25,totalPages:0});
 	const [search,setSearch]=useState('');
 	const [tier,setTier]=useState('');
@@ -44,13 +47,12 @@ export default function VerifiedAccounts(){
 
 	function submitSearch(event:FormEvent<HTMLFormElement>){event.preventDefault();setPage(1);void load()}
 
-	async function openDocument(documentId:string){
+	async function openDocument(documentId:string,ownerId:string){
 		setBusyDocument(documentId);setError('');
 		try{
-			const response=await fetch(`/api/admin/kyc/documents/${encodeURIComponent(documentId)}`,{cache:'no-store'});
-			const result=await response.json();
-			if(!response.ok)throw new Error(result.error||'Unable to open this document.');
-			window.open(result.url,'_blank','noopener,noreferrer');
+			const readerId=session?.user?.id;
+			if(!readerId)throw new Error('Sign in again to review this document.');
+			await openPrivateFile(`/api/admin/kyc/documents/${encodeURIComponent(documentId)}`,ownerId,readerId,'kyc');
 		}catch(exception){setError(exception instanceof Error?exception.message:'Unable to open this document.')}
 		finally{setBusyDocument('')}
 	}
@@ -87,7 +89,7 @@ export default function VerifiedAccounts(){
 					</summary>
 					<div className="mt-2 grid gap-4 rounded border border-white/10 bg-black/10 p-3 lg:grid-cols-[1fr_auto]">
 						<div><dl className="grid gap-x-5 gap-y-2 text-sm sm:grid-cols-2"><div><dt className="text-xs muted">Approved</dt><dd>{account.approval?new Date(account.approval.at).toLocaleString():'Review date not recorded'}</dd></div><div><dt className="text-xs muted">Reviewed by</dt><dd>{account.approval?.reviewedBy?.name?`${account.approval.reviewedBy.name} · ${account.approval.reviewedBy.email}`:account.approval?.reviewedBy?.email||'Administrator not recorded'}</dd></div><div><dt className="text-xs muted">Registered</dt><dd>{new Date(account.createdAt).toLocaleDateString()}</dd></div><div><dt className="text-xs muted">Identity profile</dt><dd>{account.kyc?.legalName||'Not provided'} · {account.kyc?.idType||'No document type'}</dd></div>{account.kyc?.dob&&<div><dt className="text-xs muted">Date of birth</dt><dd>{account.kyc.dob.slice(0,10)}</dd></div>}{account.kyc?.address&&<div className="sm:col-span-2"><dt className="text-xs muted">Submitted address</dt><dd className="break-words">{account.kyc.address}</dd></div>}{account.kyc?.idNumber&&<div><dt className="text-xs muted">Identity number</dt><dd>••••{account.kyc.idNumber.slice(-4)}</dd></div>}{account.kyc?.reviewNote&&<div className="sm:col-span-2"><dt className="text-xs muted">Review note</dt><dd>{account.kyc.reviewNote}</dd></div>}</dl>
-							<div className="mt-4"><h3 className="text-sm font-semibold">Identity documents</h3>{account.kycDocuments.length?<ul className="divide-y divide-white/10">{account.kycDocuments.map(document=><li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" key={document.id}><span className="min-w-0"><b className="break-all">{document.filename}</b><small className="block muted">{document.kind.replaceAll('_',' ')} · {document.status.replaceAll('_',' ')} · {new Date(document.uploadedAt).toLocaleDateString()}</small></span><button className="text-link min-h-10" type="button" disabled={busyDocument===document.id} onClick={()=>void openDocument(document.id)}>{busyDocument===document.id?'Opening…':<>View private file <ExternalLink size={13}/></>}</button></li>)}</ul>:<p className="mt-2 text-sm muted">No documents are currently available.</p>}</div>
+							<div className="mt-4"><h3 className="text-sm font-semibold">Identity documents</h3>{account.kycDocuments.length?<ul className="divide-y divide-white/10">{account.kycDocuments.map(document=><li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" key={document.id}><span className="min-w-0"><b className="break-all">{document.filename}</b><small className="block muted">{document.kind.replaceAll('_',' ')} · {document.status.replaceAll('_',' ')} · {new Date(document.uploadedAt).toLocaleDateString()}</small></span><button className="text-link min-h-10" type="button" disabled={busyDocument===document.id} onClick={()=>void openDocument(document.id,account.id)}>{busyDocument===document.id?'Opening…':<>View private file <ExternalLink size={13}/></>}</button></li>)}</ul>:<p className="mt-2 text-sm muted">No documents are currently available.</p>}</div>
 						</div><button className="btn min-h-10 self-start bg-white/5" type="button" disabled={busyUser===account.id||!['ACTIVE','FROZEN'].includes(account.status)} onClick={()=>void changeStatus(account)}>{busyUser===account.id?'Saving…':account.status==='ACTIVE'?'Freeze account':'Reactivate account'}</button>
 					</div>
 				</details>)}

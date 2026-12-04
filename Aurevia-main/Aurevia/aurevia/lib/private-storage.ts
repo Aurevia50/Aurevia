@@ -8,13 +8,13 @@ type StorageConfiguration={baseUrl:string;serviceKey?:string;authorizationKey?:s
 type AreaConfiguration={bucket:string;maxBytes:number;maxBytesByMime?:Readonly<Record<string,number>>;mimeTypes:readonly string[];legacyPrefix:string};
 
 const areas:Record<PrivateStorageArea,AreaConfiguration>={
-	kyc:{bucket:'kyc-documents',maxBytes:15*1024*1024,mimeTypes:['application/pdf','image/jpeg','image/png','image/webp'],legacyPrefix:'kyc'},
+	kyc:{bucket:'kyc-documents',maxBytes:15*1024*1024,mimeTypes:['application/pdf','image/jpeg','image/png','image/webp','application/octet-stream'],legacyPrefix:'kyc'},
 	avatar:{bucket:'profile-avatars',maxBytes:5*1024*1024,mimeTypes:['image/jpeg','image/png','image/webp'],legacyPrefix:'avatars'},
-	receipt:{bucket:'wallet-receipts',maxBytes:10*1024*1024,mimeTypes:['application/pdf','image/jpeg','image/png','image/webp'],legacyPrefix:'receipts'},
-	support:{bucket:'support-attachments',maxBytes:10*1024*1024,mimeTypes:['application/pdf','image/jpeg','image/png','image/webp'],legacyPrefix:'support'},
+	receipt:{bucket:'wallet-receipts',maxBytes:10*1024*1024,mimeTypes:['application/pdf','image/jpeg','image/png','image/webp','application/octet-stream'],legacyPrefix:'receipts'},
+	support:{bucket:'support-attachments',maxBytes:10*1024*1024,mimeTypes:['application/pdf','image/jpeg','image/png','image/webp','application/octet-stream'],legacyPrefix:'support'},
 	clientStory:{bucket:'client-stories',maxBytes:5*1024*1024,mimeTypes:['image/jpeg','image/png','image/webp'],legacyPrefix:'client-stories'},
 	story:{bucket:'stories',maxBytes:50*1024*1024,maxBytesByMime:{'image/jpeg':5*1024*1024,'image/png':5*1024*1024,'image/webp':5*1024*1024},mimeTypes:['image/jpeg','image/png','image/webp','video/mp4','video/webm'],legacyPrefix:'stories'},
-	tax:{bucket:'tax-documents',maxBytes:12*1024*1024,mimeTypes:['application/pdf','image/jpeg','image/png','image/webp'],legacyPrefix:'tax'},
+	tax:{bucket:'tax-documents',maxBytes:12*1024*1024,mimeTypes:['application/pdf','image/jpeg','image/png','image/webp','application/octet-stream'],legacyPrefix:'tax'},
 };
 
 export function getPrivateStorageBucketNames(){
@@ -43,6 +43,7 @@ const extensionByMime:Record<string,string>={
 	'image/webp':'webp',
 	'video/mp4':'mp4',
 	'video/webm':'webm',
+	'application/octet-stream':'enc',
 };
 const maxSignedUrlSeconds=300;
 const kycEvidencePrefix='kyc-evidence';

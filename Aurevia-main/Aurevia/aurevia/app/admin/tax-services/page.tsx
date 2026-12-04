@@ -1,16 +1,19 @@
 'use client';
 
 import {useCallback,useEffect,useState} from 'react';
+import {useSession} from 'next-auth/react';
 import {Eye,RefreshCw,ShieldCheck} from 'lucide-react';
 import AdminNav from '@/components/AdminNav';
+import {openPrivateFile} from '@/lib/private-file-client';
 
 type AccessRow={id:string;userId:string;enabled:boolean;allowedServices:string;note:string|null;user:{email:string;name:string|null}};
 type CaseRow={id:string;reference:string;status:string;serviceType:string;taxYear:number;submittedAt:string|null;user:{email:string;name:string|null}};
 type TaxDocumentRow={id:string;filename:string;category:string};
-type TaxCaseReview={id:string;reference:string;status:string;serviceType:string;taxYear:number;intake:unknown;user:{email:string}|null;documents:TaxDocumentRow[]};
+type TaxCaseReview={id:string;userId:string;reference:string;status:string;serviceType:string;taxYear:number;intake:unknown;user:{email:string}|null;documents:TaxDocumentRow[]};
 type AdminTaxResponse={settings:{enabled:boolean}|null;access:AccessRow[];cases:CaseRow[]};
 
 export default function AdminTaxServicesPage(){
+	const {data:session}=useSession();
 	const [enabled,setEnabled]=useState(false);
 	const [access,setAccess]=useState<AccessRow[]>([]);
 	const [cases,setCases]=useState<CaseRow[]>([]);
@@ -92,10 +95,10 @@ export default function AdminTaxServicesPage(){
 	async function viewDoc(documentId:string){
 		if(!selectedCase)return;
 		try{
-			const response=await fetch(`/api/admin/tax-services/cases/${selectedCase.id}`,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({documentId})});
-			const result=await response.json();
-			if(!response.ok)throw new Error(result.error||'Unable to open document.');
-			if(result.url)window.open(result.url,'_blank','noopener,noreferrer');
+			const readerId=session?.user?.id;
+			const ownerId=selectedCase.userId;
+			if(!readerId||!ownerId)throw new Error('Document access details are unavailable.');
+			await openPrivateFile(`/api/admin/tax-services/cases/${encodeURIComponent(selectedCase.id)}/documents/${encodeURIComponent(documentId)}`,ownerId,readerId,'tax');
 		}catch(exception){setError(exception instanceof Error?exception.message:'Unable to open document.')}
 	}
 

@@ -5,6 +5,7 @@ const mocks=vi.hoisted(()=>({
 	documentFindUnique:vi.fn(),
 	auditCreate:vi.fn(),
 	createPrivateSignedUrl:vi.fn(),
+	createEncryptedPrivateFileResponse:vi.fn(),
 }));
 
 vi.mock('@/lib/auth',()=>({requireAdmin:mocks.requireAdmin}));
@@ -17,6 +18,10 @@ vi.mock('@/lib/private-storage',()=>({
 	deletePrivateObject:vi.fn(),
 	PrivateStorageError:class PrivateStorageError extends Error{status=503},
 }));
+vi.mock('@/lib/private-file-server',async importOriginal=>{
+	const original=await importOriginal<typeof import('@/lib/private-file-server')>();
+	return {...original,createEncryptedPrivateFileResponse:mocks.createEncryptedPrivateFileResponse};
+});
 vi.mock('@/lib/notifications',()=>({createNotification:vi.fn()}));
 vi.mock('@/lib/kyc-email-outbox',()=>({enqueueKycEmail:vi.fn()}));
 vi.mock('@/lib/kyc-tier-promotion',()=>({promoteApprovedKycCaseToTierThree:vi.fn()}));
@@ -41,6 +46,7 @@ describe('administrator KYC evidence access',()=>{
 		});
 		mocks.auditCreate.mockResolvedValue({});
 		mocks.createPrivateSignedUrl.mockResolvedValue('https://kyc.example.test/signed-evidence');
+		mocks.createEncryptedPrivateFileResponse.mockResolvedValue(null);
 	});
 
 	it('audits authorized access and returns a short-lived URL for the document owner',async()=>{

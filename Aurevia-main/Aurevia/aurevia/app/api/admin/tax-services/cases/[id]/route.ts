@@ -5,7 +5,6 @@ import {requireAdmin} from '@/lib/auth';
 import {db} from '@/lib/db';
 import {createNotification} from '@/lib/notifications';
 import {assertStatusTransition,isTerminalStatus} from '@/lib/tax-services';
-import {createPrivateSignedUrl,PrivateStorageError} from '@/lib/private-storage';
 import {jsonSafe} from '@/lib/serializers';
 
 type Params={params:Promise<{id:string}>};
@@ -52,8 +51,8 @@ export async function PATCH(request:Request,{params}:Params){
 		if(input.documentId){
 			const doc=await db.taxCaseDocument.findFirst({where:{id:input.documentId,caseId:current.id,deletedAt:null}});
 			if(!doc)return NextResponse.json({error:'Document not found'},{status:404});
-			const url=await createPrivateSignedUrl('tax',doc.userId,doc.storageKey,120);
 			await db.auditLog.create({data:{actorId:admin.id,action:'TAX_DOCUMENT_VIEWED',entity:'TAX_CASE',entityId:current.id,metadata:{documentId:doc.id}}});
+			const url=`/api/admin/tax-services/cases/${encodeURIComponent(current.id)}/documents/${encodeURIComponent(doc.id)}`;
 			return NextResponse.json({url},{headers:{'Cache-Control':'private, no-store'}});
 		}
 
@@ -90,7 +89,6 @@ export async function PATCH(request:Request,{params}:Params){
 		return NextResponse.json(jsonSafe(updated),{headers:{'Cache-Control':'private, no-store'}});
 	}catch(error){
 		if(error instanceof ZodError)return NextResponse.json({error:'Invalid request.'},{status:400});
-		if(error instanceof PrivateStorageError)return NextResponse.json({error:error.message},{status:error.status});
 		if(error instanceof Error&&error.message==='INVALID_STATUS_TRANSITION')return NextResponse.json({error:'Invalid status transition.'},{status:409});
 		if(error instanceof Error&&error.message==='UNAUTHORIZED')return NextResponse.json({error:'Unauthorized'},{status:401});
 		if(error instanceof Error&&error.message==='FORBIDDEN')return NextResponse.json({error:'Forbidden'},{status:403});

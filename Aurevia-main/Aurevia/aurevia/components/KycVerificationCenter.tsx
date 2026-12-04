@@ -4,9 +4,12 @@ import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Country} from 'country-state-city';
 import Image from 'next/image';
 import Link from 'next/link';
+import {useSession} from 'next-auth/react';
 import {Camera,CheckCircle2,ChevronLeft,ChevronRight,LoaderCircle,RefreshCw,ScanLine,ShieldCheck,SwitchCamera,Upload,Zap} from 'lucide-react';
 import {parseKycIdentityInformation} from '@/lib/kyc-identity';
 import {getKycImageValidationError} from '@/lib/kyc-client-validation';
+import {encryptedFileOverheadBytes} from '@/lib/file-encryption';
+import {encryptPrivateFileUpload,loadPrivateFileEncryptionContext,validateKycImageForEncryption} from '@/lib/private-file-client';
 import {getKycVerificationNotice} from '@/lib/kyc-status-notice';
 import StatusNotice from '@/components/StatusNotice';
 
@@ -47,6 +50,7 @@ function useFilePreview(file:File|null){
 }
 
 export default function KycVerificationCenter({currentTier,onUpdated}:{currentTier:number;onUpdated:()=>void}){
+	const {data:session}=useSession();
 	const videoRef=useRef<HTMLVideoElement>(null);
 	const formRef=useRef<HTMLFormElement>(null);
 	const streamRef=useRef<MediaStream|null>(null);
@@ -394,15 +398,37 @@ export default function KycVerificationCenter({currentTier,onUpdated}:{currentTi
 		setSubmitting(true);setError('');setMessage('');
 		try{
 			await draftSaveRequest.current;
+			const userId=session?.user?.id;
+			if(!userId)throw new Error('Sign in again before submitting identity evidence.');
+			const context=await loadPrivateFileEncryptionContext(userId);
+			const imageFiles=[
+				{field:'documentFront',side:'FRONT' as const,file:front!},
+				...(selectedRequirement?.sides.includes('BACK')&&back?[{field:'documentBack',side:'BACK' as const,file:back}]:[]),
+				{field:'selfie',side:'SELFIE' as const,file:selfie!},
+			];
+			const encryptedFiles=await Promise.all(imageFiles.map(async item=>{
+				await validateKycImageForEncryption(item.file,item.side,15*1024*1024-encryptedFileOverheadBytes);
+				return {
+					...item,
+					upload:await encryptPrivateFileUpload(item.file,userId,'kyc',context,{
+						maxBytes:15*1024*1024-encryptedFileOverheadBytes,
+						allowedMimeTypes:['image/jpeg','image/png','image/webp'],
+						includeSha256:true,
+					}),
+				};
+			}));
 			const form=new FormData();
 			form.append('documentCountry',country);
 			form.append('documentType',documentType);
 			form.append('legalName',legalName);
 			form.append('dateOfBirth',dateOfBirth);
 			if(documentExpiryDate)form.append('documentExpiryDate',documentExpiryDate);
-			form.append('documentFront',front!);
-			if(selectedRequirement?.sides.includes('BACK')&&back)form.append('documentBack',back);
-			form.append('selfie',selfie!);
+			const encryptionManifest:Record<string,unknown>={};
+			for(const item of encryptedFiles){
+				form.append(item.field,new File([item.upload.ciphertext],'encrypted.enc',{type:'application/octet-stream'}));
+				encryptionManifest[item.field]=item.upload.metadata;
+			}
+			form.append('privateFileEncryption',JSON.stringify(encryptionManifest));
 			form.append('consent','true');
 			await new Promise<void>((resolve,reject)=>{
 				const request=new XMLHttpRequest();
@@ -499,7 +525,7 @@ export default function KycVerificationCenter({currentTier,onUpdated}:{currentTi
 						<div><dt className="text-xs muted">Document images</dt><dd>{front?.name||'Front image missing'}{selectedRequirement?.sides.includes('BACK')?` · ${back?.name||'Back image missing'}`:''}{frontPreview&&<Image className="kyc-review-thumbnail" src={frontPreview} alt="Document front review" width={220} height={145} unoptimized/>}{backPreview&&<Image className="kyc-review-thumbnail" src={backPreview} alt="Document back review" width={220} height={145} unoptimized/>}</dd></div>
 						<div><dt className="text-xs muted">Selfie</dt><dd>{selfie?.name||'Selfie missing'}{selfiePreview&&<Image className="kyc-review-thumbnail is-selfie" src={selfiePreview} alt="Selfie review" width={96} height={110} unoptimized/>}</dd></div>
 					</dl>
-					<label className="flex items-start gap-2 text-sm leading-6 muted"><input className="mt-1" type="checkbox" checked={consent} onChange={event=>setConsent(event.target.checked)}/><span>I consent to Aurevia securely storing this identity evidence and making it available to authorized reviewers for identity verification. See the <Link className="text-link" href="/privacy">privacy overview</Link>.</span></label>
+					<label className="flex items-start gap-2 text-sm leading-6 muted"><input className="mt-1" type="checkbox" checked={consent} onChange={event=>setConsent(event.target.checked)}/><span>I consent to storing this evidence encrypted in my browser and making it decryptable by authorized identity reviewers. Aurevia cannot decrypt the uploaded image files. See the <Link className="text-link" href="/privacy">privacy overview</Link>.</span></label>
 				</fieldset>
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<button className="btn min-h-11 bg-white/10" type="button" onClick={()=>{setError('');closeCamera();setStep(value=>Math.max(0,value-1))}} disabled={step===0||submitting}><ChevronLeft size={16}/>Back</button>

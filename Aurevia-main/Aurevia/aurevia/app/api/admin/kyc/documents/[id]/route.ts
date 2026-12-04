@@ -7,6 +7,7 @@ import {createNotification} from '@/lib/notifications';
 import {enqueueKycEmail,type KycEmailEvent} from '@/lib/kyc-email-outbox';
 import {promoteApprovedKycCaseToTierThree} from '@/lib/kyc-tier-promotion';
 import {createPrivateSignedUrl,deletePrivateObject,PrivateStorageError} from '@/lib/private-storage';
+import {createEncryptedPrivateFileResponse,PrivateFileEncryptionError} from '@/lib/private-file-server';
 
 const reviewSchema=z.object({status:z.nativeEnum(DocumentStatus).refine(status=>status!=='SUBMITTED','Invalid review status.'),reviewNote:z.string().trim().max(500).optional()});
 
@@ -17,11 +18,14 @@ export async function GET(_request:Request,{params}:{params:Promise<{id:string}>
   const document=await db.kycDocument.findUnique({where:{id},include:{user:{select:{id:true,email:true,name:true}}}});
   if(!document)return NextResponse.json({error:'Document not found.'},{status:404});
   await db.auditLog.create({data:{actorId:admin.id,action:'KYC_EVIDENCE_ACCESSED',entity:'KYC_DOCUMENT',entityId:document.id,metadata:{userId:document.userId,kind:document.kind}}});
+  const encrypted=await createEncryptedPrivateFileResponse({area:'kyc',ownerId:document.userId,storageKey:document.storageKey,readerId:admin.id});
+  if(encrypted)return encrypted;
   const url=await createPrivateSignedUrl('kyc',document.userId,document.storageKey,300);
     return NextResponse.json({id:document.id,kind:document.kind,filename:document.filename,mimeType:document.mimeType,size:document.size,status:document.status,uploadedAt:document.uploadedAt,user:{id:document.user.id,email:document.user.email,name:document.user.name},url},{headers:{'Cache-Control':'private, no-store'}});
  }catch(error){
   if(error instanceof Error&&error.message==='UNAUTHORIZED')return NextResponse.json({error:'Unauthorized'},{status:401});
   if(error instanceof PrivateStorageError)return NextResponse.json({error:error.message},{status:error.status});
+  if(error instanceof PrivateFileEncryptionError)return NextResponse.json({error:error.message},{status:error.status});
   return NextResponse.json({error:'Document is unavailable.'},{status:403});
  }
 }
@@ -80,6 +84,7 @@ export async function DELETE(request:Request,{params}:{params:Promise<{id:string
    const current=await tx.kycDocument.findUnique({where:{id},select:{id:true,userId:true,kind:true,storageKey:true,status:true,verificationId:true}});
    if(!current)throw new Error('DOCUMENT_NOT_FOUND');
    if(current.verificationId)throw new Error('CASE_DOCUMENT_IMMUTABLE');
+   await tx.privateFileKeyEnvelope.deleteMany({where:{area:'kyc',storageKey:current.storageKey}});
    await tx.kycDocument.delete({where:{id:current.id}});
    await tx.auditLog.create({data:{actorId:admin.id,action:'ADMIN_KYC_SUBMISSION_DELETED',entity:'KYC_DOCUMENT',entityId:current.id}});
    return {ownerId:current.userId,key:current.storageKey};

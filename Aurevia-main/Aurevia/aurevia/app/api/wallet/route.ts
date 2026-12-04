@@ -9,8 +9,10 @@ import {createNotification} from '@/lib/notifications';
 import {notifyActiveAdmins} from '@/lib/notifications';
 import {emailDeliveryStatus,sendSupportEmail} from '@/lib/email';
 import {validateWithdrawal} from '@/lib/production-policy';
-import {FundingEvidenceError,maxFundingEvidenceBytes,validateFundingEvidence} from '@/lib/funding-evidence';
+import {FundingEvidenceError,maxFundingEvidenceBytes} from '@/lib/funding-evidence';
 import {createPrivateObjectKey,deletePrivateObject,PrivateStorageError,uploadPrivateObject} from '@/lib/private-storage';
+import {encryptedFileOverheadBytes} from '@/lib/file-encryption';
+import {createPrivateFileKeyEnvelopeRows,parsePrivateFileUploadMetadata,PrivateFileEncryptionError,type PrivateFileKeyEnvelopeRow} from '@/lib/private-file-server';
 import {getRealWithdrawableBalance} from '@/lib/real-withdrawals';
 import {decryptWithdrawalDestination} from '@/lib/withdrawal-destinations';
 import {normalizeBitcoinWithdrawalSubmission} from '@/lib/bitcoin-withdrawal-submission';
@@ -165,6 +167,7 @@ export async function POST(req:Request){
 	let receiptKey:string|undefined;
 	let ownerId:string|undefined;
 	let evidenceMetadata:{fileType:string;fileSize:number}|undefined;
+	let receiptEnvelopeRows:PrivateFileKeyEnvelopeRow[]=[];
 	try{
 		if(!isAllowedMutationOrigin(req)){
 			await writeSecurityEvent({type:'ORIGIN_REJECTED',action:'WALLET_MUTATION_ORIGIN_REJECTED',entity:'WALLET',alert:true,metadata:{origin:req.headers.get('origin')}});
@@ -177,14 +180,17 @@ export async function POST(req:Request){
 		if(currentUser.accountMode===AccountMode.DEMO)return NextResponse.json({error:'Deposits and withdrawals are available in REAL Mode only.'},{status:403});
 		let body:unknown;
 		let evidenceFile:File|null=null;
+		let evidenceEncryption:unknown;
 		if(req.headers.get('content-type')?.includes('multipart/form-data')){
-			if(Number(req.headers.get('content-length')||0)>maxFundingEvidenceBytes+64*1024)return NextResponse.json({error:'Evidence must be 5 MB or smaller.'},{status:413});
+			if(Number(req.headers.get('content-length')||0)>maxFundingEvidenceBytes+256*1024)return NextResponse.json({error:'Evidence must be 5 MB or smaller.'},{status:413});
 			const form=await req.formData();
 			const payload=form.get('payload');
 			if(typeof payload!=='string')return NextResponse.json({error:'Funding details are required.'},{status:400});
 			try{body=JSON.parse(payload)}catch{return NextResponse.json({error:'Funding details are invalid.'},{status:400})}
 			const file=form.get('evidence');
 			if(file instanceof File)evidenceFile=file;
+			try{evidenceEncryption=JSON.parse(String(form.get('evidenceEncryption')||''))}
+			catch{if(evidenceFile)return NextResponse.json({error:'Encrypted evidence metadata is invalid.'},{status:400})}
 		}else{
 			body=await req.json();
 		}
@@ -202,13 +208,19 @@ export async function POST(req:Request){
 		}
 		if(parsed.paymentMethodId)return NextResponse.json({error:'External payment methods are disabled. Submit an internal Aurevia ledger request without a payment method.'},{status:400});
 		if(parsed.type===FundingType.DEPOSIT&&evidenceFile){
-			if(evidenceFile.size===0)throw new FundingEvidenceError('Choose a non-empty evidence file.',400);
-			if(evidenceFile.size>maxFundingEvidenceBytes)throw new FundingEvidenceError('Evidence must be 5 MB or smaller.',413);
+			if(evidenceFile.type!=='application/octet-stream'||!evidenceFile.name.endsWith('.enc')
+				||evidenceFile.size<encryptedFileOverheadBytes||evidenceFile.size>maxFundingEvidenceBytes+encryptedFileOverheadBytes){
+				throw new FundingEvidenceError('Encrypt the receipt in your browser before uploading.',415);
+			}
 			const bytes=Buffer.from(await evidenceFile.arrayBuffer());
-			const {contentType}=validateFundingEvidence(evidenceFile,bytes,{imagesOnly:true});
-			evidenceMetadata={fileType:contentType,fileSize:bytes.length};
-			receiptKey=createPrivateObjectKey('receipt',user.id,contentType);
-			await uploadPrivateObject('receipt',user.id,receiptKey,bytes,contentType);
+			const metadata=parsePrivateFileUploadMetadata(evidenceEncryption,'receipt',bytes.length);
+			if(!['image/jpeg','image/png','image/webp'].includes(metadata.contentType)||metadata.originalSize>maxFundingEvidenceBytes){
+				throw new FundingEvidenceError('Receipt metadata is invalid.',400);
+			}
+			evidenceMetadata={fileType:metadata.contentType,fileSize:metadata.originalSize};
+			receiptKey=createPrivateObjectKey('receipt',user.id,'application/octet-stream');
+			receiptEnvelopeRows=await createPrivateFileKeyEnvelopeRows(user.id,'receipt',receiptKey,metadata);
+			await uploadPrivateObject('receipt',user.id,receiptKey,bytes,'application/octet-stream');
 		}
 		if(parsed.type==='WITHDRAWAL'){
 			if(!currentUser.withdrawalEnabled)throw new Error('WITHDRAWAL_DISABLED');
@@ -302,6 +314,7 @@ export async function POST(req:Request){
 				note:parsed.note||null,
 				receiptKey:receiptKey||null,
 			}});
+			if(receiptKey)await tx.privateFileKeyEnvelope.createMany({data:receiptEnvelopeRows});
 			if(destination)await tx.withdrawalDestinationSnapshot.create({data:{
 				fundingRequestId:request.id,type:destination.type,nickname:destination.nickname,countryCode:destination.countryCode,
 				network:destination.network,asset:destination.asset,maskedLabel:destination.maskedLabel,
@@ -331,6 +344,7 @@ export async function POST(req:Request){
 		if(error instanceof ZodError)return NextResponse.json({error:'Check the funding amount and request details, including any BTC network fields.'},{status:400});
 		if(error instanceof FundingEvidenceError)return NextResponse.json({error:error.message},{status:error.status});
 		if(error instanceof PrivateStorageError)return NextResponse.json({error:error.message},{status:error.status});
+		if(error instanceof PrivateFileEncryptionError)return NextResponse.json({error:error.message},{status:error.status});
 		if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002')return NextResponse.json({error:'This submission was already received.'},{status:409});
 		if(error instanceof Error&&error.message==='ACCOUNT_MODE_CHANGED')return NextResponse.json({error:'Your active account mode changed. Refresh and submit the request again.'},{status:409});
 		if(error instanceof Error&&error.message==='WALLET_ACCOUNT_UNAVAILABLE')return NextResponse.json({error:'Wallet account is unavailable.'},{status:403});

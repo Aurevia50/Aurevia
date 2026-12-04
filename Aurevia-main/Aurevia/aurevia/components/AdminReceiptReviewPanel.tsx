@@ -2,12 +2,15 @@
 
 import {useCallback,useEffect,useState} from 'react';
 import {ExternalLink,RefreshCw} from 'lucide-react';
+import {useSession} from 'next-auth/react';
 import ReceiptGenerator from '@/components/ReceiptGenerator';
 import {formatUsd} from '@/lib/currency-format';
+import {openPrivateFile} from '@/lib/private-file-client';
 
-type ReceiptRequest={id:string;type:string;status:string;accountMode:string;amount:string|number;creditedAmount:string|number|null;currency:string;hasReceipt:boolean;createdAt:string;reviewedAt:string|null;reviewedBy?:{name:string|null;email:string}|null;transactionReference:string|null;method:string;user:{email:string;name:string|null};paymentMethod:{name:string}|null};
+type ReceiptRequest={id:string;type:string;status:string;accountMode:string;amount:string|number;creditedAmount:string|number|null;currency:string;hasReceipt:boolean;createdAt:string;reviewedAt:string|null;reviewedBy?:{name:string|null;email:string}|null;transactionReference:string|null;method:string;user:{id:string;email:string;name:string|null};paymentMethod:{name:string}|null};
 
 export default function AdminReceiptReviewPanel(){
+	const {data:session}=useSession();
 	const [requests,setRequests]=useState<ReceiptRequest[]>([]);
 	const [loading,setLoading]=useState(true);
 	const [error,setError]=useState('');
@@ -22,13 +25,14 @@ export default function AdminReceiptReviewPanel(){
 		}catch(exception){setError(exception instanceof Error?exception.message:'Unable to load receipt queue.')}
 		finally{setLoading(false)}
 	},[]);
-	useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),15000);return ()=>window.clearInterval(timer)},[load]);
+	useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),15000);return ()=>window.clearInterval(timer)	},[load]);
 	async function open(requestId:string){
 		setOpening(requestId);setError('');
 		try{
-			const response=await fetch(`/api/admin/funding/${encodeURIComponent(requestId)}/receipt`,{cache:'no-store'});
-			const result=await response.json();if(!response.ok)throw new Error(result.error||'Receipt unavailable.');
-			window.open(result.url,'_blank','noopener,noreferrer');
+			const readerId=session?.user?.id;
+			const ownerId=requests.find(request=>request.id===requestId)?.user.id;
+			if(!readerId||!ownerId)throw new Error('Sign in again to review this receipt.');
+			await openPrivateFile(`/api/admin/funding/${encodeURIComponent(requestId)}/receipt`,ownerId,readerId,'receipt');
 		}catch(exception){setError(exception instanceof Error?exception.message:'Receipt unavailable.')}
 		finally{setOpening('')}
 	}

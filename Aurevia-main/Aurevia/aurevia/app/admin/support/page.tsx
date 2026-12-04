@@ -2,8 +2,10 @@
 
 import {FormEvent,useCallback,useEffect,useState} from 'react';
 import Link from 'next/link';
+import {useSession} from 'next-auth/react';
 import {ArrowLeft,CheckCheck,MessageSquareText,RefreshCw,Send,Sparkles,Trash2} from 'lucide-react';
 import AdminNav from '@/components/AdminNav';
+import {openPrivateFile} from '@/lib/private-file-client';
 
 type Conversation={id:string;user:{id:string;email:string;name:string|null};accountMode:'DEMO'|'REAL';subject:string;status:string;priority:string;category:string;isComplaint:boolean;hasAttachment:boolean;createdAt:string;updatedAt:string;lastMessageAt:string;transaction:{id:string;type:string;accountMode:'DEMO'|'REAL';status:string;amount:string;currency:string}|null;messages:Array<{id:string;authorType:string;body:string;createdAt:string}>};
 type TicketStatus='OPEN'|'IN_REVIEW'|'WAITING_FOR_USER'|'RESOLVED'|'CLOSED';
@@ -11,6 +13,7 @@ type TicketPriority='LOW'|'NORMAL'|'HIGH'|'URGENT';
 type Classification={category:string;priority:string;rationale:string};
 
 export default function AdminSupport(){
+	const {data:session}=useSession();
 	const [items,setItems]=useState<Conversation[]>([]);
 	const [selectedId,setSelectedId]=useState('');
 	const [message,setMessage]=useState('');
@@ -89,7 +92,12 @@ export default function AdminSupport(){
 	}
 
 	async function openAttachment(conversationId:string){
-		try{const response=await fetch(`/api/admin/support/${encodeURIComponent(conversationId)}/attachment`,{cache:'no-store'});const result=await response.json();if(!response.ok)throw new Error(result.error||'Attachment unavailable.');window.open(result.url,'_blank','noopener,noreferrer')}
+		try{
+			const readerId=session?.user?.id;
+			const ownerId=items.find(item=>item.id===conversationId)?.user.id;
+			if(!readerId||!ownerId)throw new Error('Sign in again to review this attachment.');
+			await openPrivateFile(`/api/admin/support/${encodeURIComponent(conversationId)}/attachment`,ownerId,readerId,'support');
+		}
 		catch(exception){setError(exception instanceof Error?exception.message:'Attachment unavailable.')}
 	}
 

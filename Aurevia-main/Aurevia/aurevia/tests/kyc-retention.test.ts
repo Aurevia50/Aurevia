@@ -19,6 +19,7 @@ const mocks=vi.hoisted(()=>{
 		tx:{
 			kycVerification:{findUnique:txCaseFindUnique,findMany:txCaseFindMany,updateMany:txCaseUpdateMany,deleteMany:vi.fn()},
 			kycDocument:{findMany:txDocumentFindMany,deleteMany:vi.fn()},
+			privateFileKeyEnvelope:{deleteMany:vi.fn()},
 			kycVerificationArchive:{create:archiveCreate,findMany:archiveFindMany,updateMany:vi.fn(),deleteMany:vi.fn()},
 			kycRetentionEvent:{createMany:retentionEventCreateMany},
 			auditLog:{findMany:vi.fn(),deleteMany:vi.fn()},

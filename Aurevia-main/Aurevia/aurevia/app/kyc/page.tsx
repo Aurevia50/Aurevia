@@ -7,6 +7,7 @@ import Link from 'next/link';
 import Nav from '@/components/Nav';
 import KycVerificationCenter from '@/components/KycVerificationCenter';
 import {getKycProofFileValidationError} from '@/lib/kyc-client-validation';
+import {encryptPrivateFileUpload,loadPrivateFileEncryptionContext,appendEncryptedPrivateFile} from '@/lib/private-file-client';
 
 type KycDocument={id:string;kind:string;filename:string;status:string;uploadedAt:string;reviewedAt:string|null;reviewNote:string|null};
 type PageState={kycStatus:string;address:string;currentTier:number;documents:KycDocument[]};
@@ -52,8 +53,15 @@ export default function Kyc(){
 		if(!proofFile||uploadingProof)return;
 		setUploadingProof(true);setError('');setMessage('');
 		try{
+			const userId=session?.user?.id;
+			if(!userId)throw new Error('Sign in again before uploading proof of address.');
+			const context=await loadPrivateFileEncryptionContext(userId);
+			const encrypted=await encryptPrivateFileUpload(proofFile,userId,'kyc',context,{
+				maxBytes:8*1024*1024,
+				allowedMimeTypes:['application/pdf','image/jpeg','image/png','image/webp'],
+			});
 			const form=new FormData();
-			form.append('file',proofFile);
+			appendEncryptedPrivateFile(form,'file','privateFileEncryption',encrypted);
 			form.append('kind','PROOF_OF_ADDRESS');
 			const response=await fetch('/api/kyc/documents',{method:'POST',body:form});
 			const result=await response.json();
