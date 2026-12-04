@@ -298,6 +298,7 @@ describe('retired Akedly integration',()=>{
 			vi.stubEnv('AUREVIA_KYC_ENABLED','true');
 			vi.stubEnv('KYC_ENCRYPTION_KEY',Buffer.alloc(32,8).toString('base64'));
 			vi.stubEnv('SUPABASE_URL','https://same-project.supabase.co/rest/v1');
+			vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL','https://same-project.supabase.co');
 			vi.stubEnv('KYC_SUPABASE_URL','https://same-project.supabase.co');
 			vi.stubEnv('KYC_SUPABASE_SECRET_KEY','sb_secret_kyc-key');
 			vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
