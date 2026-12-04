@@ -42,11 +42,12 @@ function configuration():StorageConfiguration{
 	const config=getServerConfiguration().supabase;
 	if(!config.url)throw new PrivateStorageError('Private file storage needs SUPABASE_URL or NEXT_PUBLIC_SUPABASE_URL in the server environment.',503);
 	if(!config.serviceRoleKey)throw new PrivateStorageError('Private file storage needs a valid server-only SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY.',503);
+	let parsed:URL;
 	try{
-		const parsed=new URL(config.url);
-		const isLocalHttp=parsed.protocol==='http:'&&['localhost','127.0.0.1','::1'].includes(parsed.hostname);
-		if((parsed.protocol!=='https:'&&!isLocalHttp)||parsed.username||parsed.password||parsed.pathname!=='/'||parsed.search||parsed.hash)throw new PrivateStorageError('Private file storage URL is invalid.',503);
-	}catch{throw new PrivateStorageError('Private file storage URL is invalid.',503)}
+		parsed=new URL(config.url);
+	}catch{throw new PrivateStorageError('Private file storage URL must be an HTTPS Supabase project root URL without credentials, a path, query, or fragment.',503)}
+	const isLocalHttp=parsed.protocol==='http:'&&['localhost','127.0.0.1','::1'].includes(parsed.hostname);
+	if((parsed.protocol!=='https:'&&!isLocalHttp)||parsed.username||parsed.password||parsed.pathname!=='/'||parsed.search||parsed.hash)throw new PrivateStorageError('Private file storage URL must be an HTTPS Supabase project root URL without credentials, a path, query, or fragment.',503);
 	return {baseUrl:config.url,serviceKey:config.serviceRoleKey,authorizationKey:config.storageAuthorizationKey};
 }
 

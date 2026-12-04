@@ -178,6 +178,13 @@ function validSupabaseProjectUrl(value:string){
   }catch{return false}
 }
 
+function supabaseProjectUrl(source:EnvironmentSource){
+  const candidates=[env('SUPABASE_URL',source),env('NEXT_PUBLIC_SUPABASE_URL',source)]
+    .filter(Boolean)
+    .map(value=>value.replace(/\/+$/,''));
+  return candidates.find(validSupabaseProjectUrl)||candidates[0]||'';
+}
+
 function getDatabaseTarget(url: string): string {
   try {
     const parsed = new URL(url);
@@ -250,7 +257,7 @@ export function getServerConfiguration(source: EnvironmentSource = process.env):
   const databaseUrl = cleanUrl(env('DATABASE_URL', source));
   const directUrl = cleanUrl(env('DIRECT_URL', source));
   const appUrl = cleanUrl(env('NEXT_PUBLIC_APP_URL', source) || env('NEXTAUTH_URL', source) || env('RENDER_EXTERNAL_URL', source));
-  const supabaseUrl = cleanUrl(env('SUPABASE_URL', source) || env('NEXT_PUBLIC_SUPABASE_URL', source));
+  const supabaseUrl = supabaseProjectUrl(source);
   const kycSupabaseUrl = cleanUrl(env('KYC_SUPABASE_URL', source));
   const brevoApiKey=env('BREVO_API_KEY',source);
   const brevoSenderEmail=env('BREVO_SENDER_EMAIL',source);

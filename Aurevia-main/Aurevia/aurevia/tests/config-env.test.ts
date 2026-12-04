@@ -232,6 +232,17 @@ describe('canonical environment configuration',()=>{
     expect(configurationSummary(config).supabaseConfigured).toBe(true);
   });
 
+  it('uses the valid public project root when the server URL contains an API path',()=>{
+    const config=getServerConfiguration({
+      SUPABASE_URL:'https://project.supabase.co/storage/v1',
+      NEXT_PUBLIC_SUPABASE_URL:'https://project.supabase.co////',
+      SUPABASE_SECRET_KEY:'sb_secret_main-key',
+    });
+
+    expect(config.supabase.url).toBe('https://project.supabase.co');
+    expect(validateServerConfiguration(config).filter(issue=>issue.includes('SUPABASE_URL'))).toEqual([]);
+  });
+
   it('keeps Akedly credentials server-side and reports only whether the set is complete',()=>{
     const akedlySource={
       AKEDLY_API_KEY:'test-api-key',
