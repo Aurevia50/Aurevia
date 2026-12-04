@@ -3,7 +3,7 @@ import {getServerConfiguration} from '@/lib/config/env';
 import {getMarketAsset,isExternalMarketDataSource} from '@/lib/live-market';
 import {getAdditionalMarketProviderKeys,getMarketQuoteWithFallback} from '@/lib/market-data-service';
 import {getMarketProviderReadiness} from '@/lib/market-data/provider-manager';
-import {getPrivateStorageBucketNames} from '@/lib/private-storage';
+import {getPrivateStorageBucketNames,privateStorageProviderErrorCode} from '@/lib/private-storage';
 import {createKycSupabaseClient} from '@/lib/kyc-supabase-client';
 import {isPushSubscriptionEncryptionAvailable} from '@/lib/push-notifications';
 import {isTotpEncryptionAvailable} from '@/lib/security';
@@ -105,13 +105,14 @@ async function checkSupabaseStorage(){
 					redirect:'error',
 					signal:AbortSignal.timeout(8_000),
 				});
-				if(response.status===404)return {bucket,status:'CONFIGURATION_REQUIRED' as const,detail:`Required private bucket "${bucket}" is missing.`};
+				const providerCode=response.ok?undefined:await privateStorageProviderErrorCode(response);
+				if(response.status===404||providerCode==='NOSUCHBUCKET')return {bucket,status:'CONFIGURATION_REQUIRED' as const,detail:`Required private bucket "${bucket}" is missing.`};
 				if(!response.ok){
 					const status:IntegrationStatus=response.status===401?'INVALID_CREDENTIALS'
 						:response.status===429?'RATE_LIMITED'
 							:response.status>=500?'PROVIDER_ERROR'
 								:response.status===403?'CONFIGURATION_REQUIRED':'DISCONNECTED';
-					return {bucket,status,detail:`Storage bucket check returned HTTP ${response.status}.`};
+					return {bucket,status,detail:`Storage bucket check returned HTTP ${response.status}${providerCode?` (${providerCode})`:''}.`};
 				}
 				const result=await response.json() as {id?:unknown;public?:unknown};
 				if(result.id!==bucket||result.public!==false)return {bucket,status:'CONFIGURATION_REQUIRED' as const,detail:`Required bucket "${bucket}" must exist and remain private.`};

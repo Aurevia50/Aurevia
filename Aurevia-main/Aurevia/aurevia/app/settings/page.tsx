@@ -3,7 +3,7 @@
 import {FormEvent,useEffect,useState} from 'react';
 import {signOut,useSession} from 'next-auth/react';
 import Link from 'next/link';
-import {Activity,Bell,ChevronRight,CreditCard,Download,FileText,HeartHandshake,KeyRound,Search,Settings2,ShieldCheck,Store,Trash2,UserRound,WalletCards} from 'lucide-react';
+import {Activity,Bell,ChevronRight,CreditCard,Download,FileText,HeartHandshake,KeyRound,MessageCircle,Search,Settings2,ShieldCheck,Store,Trash2,UserRound,WalletCards} from 'lucide-react';
 import Nav from '@/components/Nav';
 import BrowserPushSettings from '@/components/BrowserPushSettings';
 import NotificationSoundSettingsPanel from '@/components/NotificationSoundSettings';
@@ -18,6 +18,7 @@ import {removeCurrentBrowserPushSubscription} from '@/lib/push-browser';
 import AccountContactVerification from '@/components/AccountContactVerification';
 import AccountAppPreferences from '@/components/AccountAppPreferences';
 import AppearanceSettings from '@/components/AppearanceSettings';
+import {SUPPORT_CHAT_SHOW_EVENT} from '@/lib/support-chat-preferences';
 
 type Profile={id:string;aureviaExchangeId:string|null;email:string;name:string|null;firstName:string;lastName:string;label:string;phone:string|null;phoneVerified:boolean;country:string|null;address:string|null;hasAvatar:boolean;twoFactorEnabled:boolean;twoFactorAvailable:boolean;role:'USER'|'ADMIN';status:string;kycStatus:string;profileDetailsLastEditedAt:string|null;profileLocked:boolean;profileEditEligibleAt:string|null;profileRequirements:{nameComplete:boolean;countryComplete:boolean;phoneComplete:boolean;profileComplete:boolean}};
 
@@ -204,6 +205,10 @@ export default function Settings(){
 					<section className="account-panel card settings-appearance-panel" aria-labelledby="settings-appearance-title">
 						<div className="account-panel-title"><div><h2 id="settings-appearance-title">Appearance</h2></div><Settings2 size={18} className="gold" aria-hidden="true"/></div>
 						<div className="settings-appearance-control"><div><b>Display theme</b><p>Your theme syncs across devices.</p></div><ThemeToggle/></div>
+					</section>
+					<section className="account-panel card p-5" aria-labelledby="floating-support-preferences-title">
+						<div className="account-panel-title"><div><h2 id="floating-support-preferences-title">Floating chat support</h2><p className="account-panel-subtitle">Open the support chat here, even if you previously hid its screen icon.</p></div><MessageCircle size={18} className="gold" aria-hidden="true"/></div>
+						<button type="button" className="btn bg-gold text-black" onClick={()=>window.dispatchEvent(new Event(SUPPORT_CHAT_SHOW_EVENT))}>Open chat support</button>
 					</section>
 					<AppearanceSettings />
 					<AccountAppPreferences/>

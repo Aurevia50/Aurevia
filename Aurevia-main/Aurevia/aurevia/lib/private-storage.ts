@@ -21,6 +21,21 @@ export function getPrivateStorageBucketNames(){
 	return [...new Set(Object.values(areas).map(area=>area.bucket))];
 }
 
+export async function privateStorageProviderErrorCode(response:Response){
+	try{
+		const body=await response.clone().json() as unknown;
+		if(!body||typeof body!=='object'||Array.isArray(body))return undefined;
+		const result=body as Record<string,unknown>;
+		const code=result.code??result.errorCode??result.error_code??result.error;
+		if(typeof code!=='string')return undefined;
+		const normalized=code.toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,64);
+		return /^[A-Z][A-Z0-9_]{1,63}$/.test(normalized)?normalized:undefined;
+	}catch(error){
+		if(error instanceof SyntaxError||error instanceof TypeError)return undefined;
+		throw error;
+	}
+}
+
 const extensionByMime:Record<string,string>={
 	'application/pdf':'pdf',
 	'image/jpeg':'jpg',
@@ -133,8 +148,18 @@ async function verifyPrivateBucket(config:StorageConfiguration,bucket:string){
 		let response:Response;
 		try{response=await storageFetch(config,`bucket/${encodeURIComponent(bucket)}`,{cache:'no-store',signal:AbortSignal.timeout(5_000)})}
 		catch{throw new PrivateStorageError('Private file storage is unavailable.',503)}
-		if(response.status===404)throw new PrivateStorageError(`Required private storage bucket "${bucket}" is missing. Create it in the configured Supabase project and keep it private.`,503);
-		if(!response.ok)throw new PrivateStorageError(storageResponseMessage('bucket check',response.status),503);
+		const providerCode=response.ok?undefined:await privateStorageProviderErrorCode(response);
+		if(response.status===404||providerCode==='NOSUCHBUCKET'){
+			throw new PrivateStorageError(`Required private storage bucket "${bucket}" is missing. Create it in the configured Supabase project and keep it private.`,503);
+		}
+		if(!response.ok){
+			console.error('[private-storage] Bucket check rejected.',{
+				bucket,
+				httpStatus:response.status,
+				...(providerCode?{providerCode}:{}),
+			});
+			throw new PrivateStorageError(storageResponseMessage('bucket check',response.status,providerCode),503);
+		}
 		const result=await response.json() as {id?:string;public?:boolean;file_size_limit?:number|null};
 		if(result.id!==bucket||result.public!==false)throw new PrivateStorageError('Configured file storage bucket must exist and be private.',503);
 		if(typeof result.file_size_limit==='number'&&result.file_size_limit<areaConfig.maxBytes)throw new PrivateStorageError(`Private storage bucket "${bucket}" has a file-size limit below the required ${areaConfig.maxBytes} bytes. Ask an administrator to adjust the bucket configuration.`,503);
@@ -143,14 +168,15 @@ async function verifyPrivateBucket(config:StorageConfiguration,bucket:string){
 	return promise;
 }
 
-function storageResponseMessage(operation:string,status:number){
-	if(status===400)return `Private Storage rejected the ${operation} request (HTTP 400). Confirm the project URL, server API key, bucket permissions, and request configuration.`;
-	if(status===401)return `Private Storage rejected server authentication during the ${operation} (HTTP 401). Verify the configured project credentials.`;
-	if(status===403)return `Private Storage denied the ${operation} (HTTP 403). Verify service-role permissions and bucket configuration.`;
-	if(status===404)return `The required private Storage bucket or object was not found during the ${operation} (HTTP 404).`;
-	if(status===429)return `Private Storage rate-limited the ${operation} (HTTP 429). Retry after the provider cooldown.`;
-	if(status>=500)return `Private Storage is temporarily unavailable during the ${operation} (HTTP ${status}).`;
-	return `Private Storage rejected the ${operation} (HTTP ${status}). Verify bucket configuration and request parameters.`;
+function storageResponseMessage(operation:string,status:number,providerCode?:string){
+	const providerDetail=providerCode?` Provider code: ${providerCode}.`:'';
+	if(status===400)return `Private Storage rejected the ${operation} request (HTTP 400). Confirm the project URL, server API key, bucket permissions, and request configuration.${providerDetail}`;
+	if(status===401)return `Private Storage rejected server authentication during the ${operation} (HTTP 401). Verify the configured project credentials.${providerDetail}`;
+	if(status===403)return `Private Storage denied the ${operation} (HTTP 403). Verify service-role permissions and bucket configuration.${providerDetail}`;
+	if(status===404)return `The required private Storage bucket or object was not found during the ${operation} (HTTP 404).${providerDetail}`;
+	if(status===429)return `Private Storage rate-limited the ${operation} (HTTP 429). Retry after the provider cooldown.${providerDetail}`;
+	if(status>=500)return `Private Storage is temporarily unavailable during the ${operation} (HTTP ${status}).${providerDetail}`;
+	return `Private Storage rejected the ${operation} (HTTP ${status}). Verify bucket configuration and request parameters.${providerDetail}`;
 }
 
 function objectPath(bucket:string,key:string){
@@ -169,17 +195,7 @@ export async function uploadPrivateObject(area:PrivateStorageArea,ownerId:string
 	try{response=await storageFetch(config,objectPath(bucket,key),{method:'POST',headers:{'x-upsert':'false'},body:new Uint8Array(bytes)},contentType)}
 	catch{throw new PrivateStorageError('Private file storage is unavailable.',503)}
 	if(!response.ok){
-		let providerCode:string|undefined;
-		try{
-			const body=await response.clone().json() as Record<string,unknown>;
-			const code=body.code??body.errorCode??body.error_code??body.error;
-			if(typeof code==='string'){
-				const normalized=code.toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,64);
-				if(/^[A-Z][A-Z0-9_]{1,63}$/.test(normalized))providerCode=normalized;
-			}
-		}catch(error){
-			if(!(error instanceof SyntaxError))throw error;
-		}
+		const providerCode=await privateStorageProviderErrorCode(response);
 		console.error('[private-storage] Upload rejected.',{
 			httpStatus:response.status,
 			...(providerCode?{providerCode}:{}),

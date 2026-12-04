@@ -147,6 +147,21 @@ describe('private Storage ownership and upload validation',()=>{
 		expect(fetchMock).toHaveBeenCalledOnce();
 	});
 
+	it('recognizes Supabase NOSUCHBUCKET errors returned with HTTP 400',async()=>{
+		vi.stubEnv('SUPABASE_URL','https://avatar-storage.example.test');
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+		const fetchMock=vi.fn(async()=>new Response(JSON.stringify({statusCode:'404',error:'Not Found',message:'Bucket not found',code:'NoSuchBucket'}),{status:400}));
+		vi.stubGlobal('fetch',fetchMock);
+		const avatarKey=createPrivateObjectKey('avatar',owner,'image/webp');
+
+		await expect(uploadPrivateObject('avatar',owner,avatarKey,Buffer.from('webp'),'image/webp'))
+			.rejects.toMatchObject({
+				status:503,
+				message:expect.stringContaining('Required private storage bucket "profile-avatars" is missing'),
+			});
+		expect(fetchMock).toHaveBeenCalledOnce();
+	});
+
 	it('never changes an existing public bucket to private',async()=>{
 		vi.stubEnv('SUPABASE_URL','https://public-avatar-storage.example.test');
 		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);

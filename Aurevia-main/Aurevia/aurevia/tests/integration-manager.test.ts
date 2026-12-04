@@ -231,6 +231,24 @@ describe('retired Akedly integration',()=>{
 				expect(fetcher.mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);
 			});
 
+			it('recognizes Supabase NOSUCHBUCKET HTTP 400 responses as missing configuration',async()=>{
+				vi.stubEnv('SUPABASE_URL','https://main-storage.example.test');
+				vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+				const fetcher=vi.fn(async(input:RequestInfo|URL,_init?:RequestInit)=>{
+					const url=String(input);
+					if(url.endsWith('/bucket/client-stories'))return new Response(JSON.stringify({statusCode:'404',error:'Not Found',message:'Bucket not found',code:'NoSuchBucket'}),{status:400});
+					const bucket=decodeURIComponent(url.split('/').at(-1)||'');
+					return new Response(JSON.stringify({id:bucket,public:false}),{status:200});
+				});
+				vi.stubGlobal('fetch',fetcher);
+
+				const result=await checkIntegration('supabase_storage');
+
+				expect(result.status).toBe('CONFIGURATION_REQUIRED');
+				expect(result.detail).toContain('"client-stories" is missing');
+				expect(fetcher.mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);
+			});
+
 			it('refuses to report public buckets as healthy',async()=>{
 				vi.stubEnv('SUPABASE_URL','https://main-storage.example.test');
 				vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);

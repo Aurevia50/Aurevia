@@ -6,6 +6,7 @@ import {usePathname} from 'next/navigation';
 import {useSession} from 'next-auth/react';
 import {Headset,LifeBuoy,Minus,Send,X} from 'lucide-react';
 import {clampSupportChatPosition,dockSupportChatPosition,nearestSupportChatSide,type SupportChatSide,type SupportChatViewport} from '@/lib/support-chat-position';
+import {SUPPORT_CHAT_HIDDEN_UNTIL_HOME_KEY,SUPPORT_CHAT_SHOW_EVENT} from '@/lib/support-chat-preferences';
 
 type SupportMessage={id:string;authorType:string;body:string;createdAt:string};
 type Conversation={id:string;subject:string;status:string;messages:SupportMessage[]};
@@ -14,7 +15,7 @@ type SavedPosition=Position&{side?:SupportChatSide};
 type DragState={pointerId:number;startX:number;startY:number;left:number;top:number};
 
 const positionKey='aurevia-support-chat-position';
-const launcherSize=44;
+const launcherSize=92;
 const seenMessageKey='aurevia-support-chat-seen';
 
 function supportChatViewport():SupportChatViewport{
@@ -40,6 +41,7 @@ export default function FloatingSupportChat(){
 	const [busy,setBusy]=useState(false);
 	const [error,setError]=useState('');
 	const [notice,setNotice]=useState('');
+	const [hiddenUntilHome,setHiddenUntilHome]=useState(false);
 	const drag=useRef<DragState|null>(null);
 	const dragged=useRef(false);
 	const animationFrame=useRef<number|null>(null);
@@ -107,6 +109,26 @@ export default function FloatingSupportChat(){
 	useEffect(()=>{
 		setPosition(current=>current?dockSupportChatPosition(current,dockSide,open,supportChatViewport()):current);
 	},[pathname,status,dockSide,open]);
+	useEffect(()=>{
+		if(pathname==='/'){
+			try{localStorage.removeItem(SUPPORT_CHAT_HIDDEN_UNTIL_HOME_KEY)}
+			catch(error){console.warn('Unable to clear the support-chat dismissal preference on the homepage.',{errorName:error instanceof Error?error.name:'UnknownError'})}
+			setHiddenUntilHome(false);
+			return;
+		}
+		try{setHiddenUntilHome(localStorage.getItem(SUPPORT_CHAT_HIDDEN_UNTIL_HOME_KEY)==='1')}
+		catch(error){console.warn('Unable to read the support-chat visibility preference.',{errorName:error instanceof Error?error.name:'UnknownError'});setHiddenUntilHome(false)}
+	},[pathname]);
+	useEffect(()=>{
+		const showChat=()=>{
+			try{localStorage.removeItem(SUPPORT_CHAT_HIDDEN_UNTIL_HOME_KEY)}
+			catch(error){console.warn('Unable to clear the support-chat dismissal preference from settings.',{errorName:error instanceof Error?error.name:'UnknownError'})}
+			setHiddenUntilHome(false);
+			setOpen(true);
+		};
+		window.addEventListener(SUPPORT_CHAT_SHOW_EVENT,showChat);
+		return()=>window.removeEventListener(SUPPORT_CHAT_SHOW_EVENT,showChat);
+	},[]);
 	useEffect(()=>{
 		if(!position)return;
 		const next=clamp(position);
@@ -188,6 +210,12 @@ export default function FloatingSupportChat(){
 		}
 		setOpen(!open);
 	}
+	function hideUntilHome(){
+		try{localStorage.setItem(SUPPORT_CHAT_HIDDEN_UNTIL_HOME_KEY,'1')}
+		catch(error){console.warn('Unable to save the support-chat dismissal preference.',{errorName:error instanceof Error?error.name:'UnknownError'})}
+		setOpen(false);
+		setHiddenUntilHome(true);
+	}
 	function closeChat(){
 		setOpen(false);
 	}
@@ -217,7 +245,7 @@ export default function FloatingSupportChat(){
 		finally{setBusy(false)}
 	}
 
-	if(pathname==='/register'||!position)return null;
+	if(pathname==='/register'||!position||hiddenUntilHome)return null;
 	const dockedRight=dockSide==='right'&&!isDragging;
 	return <aside className={`floating-support ${open?'is-open':''}`} style={{
 		left:dockedRight?'auto':0,
@@ -225,7 +253,10 @@ export default function FloatingSupportChat(){
 		top:0,
 		transform:`translate3d(${dockedRight?0:position.left}px,${position.top}px,0)`,
 	}} aria-label="Chat support">
-		{!open?<button className="floating-support-launcher" type="button" aria-label={hasUnread?'Open chat support, new messages':'Open chat support'} title="Drag to move, click to open" onPointerDown={beginDrag} onClick={toggleOpen}><Headset size={20} aria-hidden="true"/>{hasUnread&&<span className="floating-support-unread-dot" aria-label="Unread support message"/>}</button>:<section className="floating-support-panel" aria-label="Admin chat support">
+		{!open?<div className={`floating-support-launcher-actions${dockedRight?' is-right':''}`}>
+			<button className="floating-support-launcher" type="button" aria-label={hasUnread?'Open chat support, new messages':'Open chat support'} title="Drag to move, click to open" onPointerDown={beginDrag} onClick={toggleOpen}><Headset size={20} aria-hidden="true"/>{hasUnread&&<span className="floating-support-unread-dot" aria-label="Unread support message"/>}</button>
+			<button className="floating-support-dismiss" type="button" aria-label="Hide chat support until home" title="Hide until you return to the homepage" onClick={hideUntilHome}><X size={15} aria-hidden="true"/></button>
+		</div>:<section className="floating-support-panel" aria-label="Admin chat support">
 			<header className="floating-support-header" onPointerDown={beginDrag}>
 				<span className="floating-support-icon"><LifeBuoy size={17}/></span><div><b>Admin support</b><small>Private account conversation</small></div>
 				<button type="button" aria-label="Minimize chat support" onClick={closeChat}><Minus size={16}/></button><button type="button" aria-label="Close chat support" onClick={closeChat}><X size={16}/></button>

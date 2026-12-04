@@ -20,11 +20,11 @@ describe('support chat edge docking',()=>{
 
 	it('keeps the launcher and open panel above the mobile bottom navigation',()=>{
 		const mobileViewport={width:390,height:844,bottomInset:90};
-		expect(clampSupportChatPosition({left:500,top:800},false,mobileViewport)).toEqual({left:334,top:698});
+		expect(clampSupportChatPosition({left:500,top:800},false,mobileViewport)).toEqual({left:286,top:698});
 		expect(clampSupportChatPosition({left:20,top:800},true,mobileViewport)).toEqual({left:18,top:182});
 	});
 
-	it('uses the compact launcher footprint when docking on desktop',()=>{
-		expect(dockSupportChatPosition({left:700,top:40},'right',false,viewport)).toEqual({left:744,top:40});
+	it('keeps the launcher and dismiss control within the desktop viewport',()=>{
+		expect(dockSupportChatPosition({left:700,top:40},'right',false,viewport)).toEqual({left:696,top:40});
 	});
 });
