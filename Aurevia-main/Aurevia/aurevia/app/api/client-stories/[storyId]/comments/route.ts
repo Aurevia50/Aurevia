@@ -1,6 +1,8 @@
 import {NextResponse} from 'next/server';
 import {Prisma} from '@prisma/client';
+import {getServerSession} from 'next-auth';
 import {z,ZodError} from 'zod';
+import {authOptions} from '@/lib/auth-options';
 import {requireUser,authFailureStatus} from '@/lib/auth';
 import {db} from '@/lib/db';
 import {distributedRateLimit} from '@/lib/distributed-rate-limit';
@@ -24,13 +26,29 @@ export async function GET(_request:Request,{params}:{params:Promise<{storyId:str
 			select:{id:true},
 		});
 		if(!story)return NextResponse.json({error:'Testimonial not found.'},{status:404});
-		const comments=await db.clientStoryComment.findMany({
-			where:{storyId:story.id,status:'APPROVED'},
-			select:{id:true,content:true,createdAt:true},
-			orderBy:{createdAt:'desc'},
-			take:50,
-		});
-		return NextResponse.json({comments:comments.map(comment=>({...comment,authorLabel:'Aurevia member'}))},{
+		const session=await getServerSession(authOptions);
+		const currentUserId=session?.user?.role==='USER'?session.user.id:null;
+		const where=currentUserId
+			?{storyId:story.id,OR:[{status:'APPROVED' as const},{userId:currentUserId,status:{in:['PENDING' as const,'REJECTED' as const]}}]}
+			:{storyId:story.id,status:'APPROVED' as const};
+		const [comments,commentCount]=await Promise.all([
+			db.clientStoryComment.findMany({
+				where,
+				select:{id:true,userId:true,content:true,status:true,createdAt:true},
+				orderBy:{createdAt:'desc'},
+				take:50,
+			}),
+			db.clientStoryComment.count({where:{storyId:story.id,status:'APPROVED'}}),
+		]);
+		return NextResponse.json({
+			comments:comments.map(({userId,status,...comment})=>({
+				...comment,
+				status,
+				authorLabel:userId===currentUserId?'You':'Aurevia member',
+				canDelete:Boolean(currentUserId&&userId===currentUserId),
+			})),
+			commentCount,
+		},{
 			headers:{'Cache-Control':'private, no-store'},
 		});
 	}catch(error){
@@ -66,7 +84,12 @@ export async function POST(request:Request,{params}:{params:Promise<{storyId:str
 			data:{storyId:story.id,userId:user.id,content,status:'PENDING'},
 			select:{id:true,content:true,createdAt:true,status:true},
 		});
-		return NextResponse.json({comment, message:'Your comment was submitted for administrator review.'},{
+		const commentCount=await db.clientStoryComment.count({where:{storyId:story.id,status:'APPROVED'}});
+		return NextResponse.json({
+			comment:{...comment,authorLabel:'You',canDelete:true},
+			commentCount,
+			message:'Your comment was submitted for administrator review.',
+		},{
 			status:201,
 			headers:{'Cache-Control':'private, no-store'},
 		});

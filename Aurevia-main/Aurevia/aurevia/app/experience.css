@@ -5543,7 +5543,10 @@ html[data-theme="light"] .user-dashboard-page .stories-section{border-color:#dbe
 .client-story-comment{border-left:2px solid rgba(197,164,107,.4);padding:2px 0 2px 10px}
 .client-story-comment>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;color:#d4ded6;font-size:10px}
 .client-story-comment time,.client-story-comments-empty{color:#97a59a;font-size:10px}
+.client-story-comment>small{color:#c9b777;font-size:10px}
 .client-story-comment>p{margin-top:5px;color:#dce4dd;font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.client-story-comment>button{margin-top:5px;border:0;background:transparent;color:#d9bd73;font-size:10px;text-decoration:underline;cursor:pointer}
+.client-story-comment>button:disabled{opacity:.5}
 .client-story-comment-form{display:grid;gap:8px}
 .client-story-comment-form textarea{min-height:76px;resize:vertical;border:1px solid rgba(197,164,107,.18);border-radius:9px;padding:9px;background:rgba(0,0,0,.2);color:#edf2ed;font:inherit;font-size:12px}
 .client-story-comment-form button{display:inline-flex;min-height:38px;width:max-content;align-items:center;gap:7px;border:1px solid rgba(197,164,107,.28);border-radius:8px;padding:0 11px;background:rgba(197,164,107,.1);color:#e5cf94;font-size:11px;font-weight:650}
@@ -5571,6 +5574,8 @@ html[data-theme="light"] .client-story-like,html[data-theme="light"] .client-sto
 html[data-theme="light"] .client-story-like b,html[data-theme="light"] .client-story-comment-toggle b{color:#725723}
 html[data-theme="light"] .client-story-comment>div{color:#304237}
 html[data-theme="light"] .client-story-comment>p{color:#304237}
+html[data-theme="light"] .client-story-comment>small{color:#725723}
+html[data-theme="light"] .client-story-comment>button{color:#725723}
 html[data-theme="light"] .client-story-comment-form textarea{border-color:#dbe4dc;background:#fff;color:#173021}
 html[data-theme="light"] .client-story-comment-form button{border-color:#d9c996;background:#f8f4e8;color:#725723}
 html[data-theme="light"] .client-story-interaction-message{color:#725723}

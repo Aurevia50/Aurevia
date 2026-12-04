@@ -16,7 +16,7 @@ type CandleSeries=ISeriesApi<'Candlestick'>;
 type LineSeriesApi=ISeriesApi<'Line'>;
 type IndicatorValue={time:number;value:number};
 
-export default function LivePriceChart({candles,quote,timeframe,interval,loading,error,source,allowSimulatedHistory=false,quoteOnly=false,onTimeframeChange,onBuy,onSell}:{candles:MarketCandle[];quote?:MarketQuote;timeframe:TimeframeId;interval?:string;loading:boolean;error:string;source?:string;allowSimulatedHistory?:boolean;quoteOnly?:boolean;onTimeframeChange:(timeframe:TimeframeId)=>void;onBuy?:()=>void;onSell?:()=>void}){
+export default function LivePriceChart({candles,quote,timeframe,interval,loading,error,source,allowSimulatedHistory=false,quoteOnly=false,restoreSavedTimeframe=false,onTimeframeChange,onBuy,onSell}:{candles:MarketCandle[];quote?:MarketQuote;timeframe:TimeframeId;interval?:string;loading:boolean;error:string;source?:string;allowSimulatedHistory?:boolean;quoteOnly?:boolean;restoreSavedTimeframe?:boolean;onTimeframeChange:(timeframe:TimeframeId)=>void;onBuy?:()=>void;onSell?:()=>void}){
 	const {data:session}=useSession();
 	const userId=session?.user?.id;
 	const wrap=useRef<HTMLDivElement>(null);
@@ -85,7 +85,7 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 			const saved=readWorkspaceState(localStorage,key);
 			workspaceKeyRef.current=key;
 			setWorkspaceKey(key);
-			if(saved?.timeframe&&saved.timeframe!==timeframe){
+			if(restoreSavedTimeframe&&saved?.timeframe&&saved.timeframe!==timeframe){
 				pendingWorkspaceTimeframe.current=saved.timeframe;
 				onTimeframeChange(saved.timeframe);
 			}
@@ -102,7 +102,7 @@ export default function LivePriceChart({candles,quote,timeframe,interval,loading
 		}finally{
 			setWorkspaceReady(true);
 		}
-	},[onTimeframeChange,timeframe,userId]);
+	},[onTimeframeChange,restoreSavedTimeframe,timeframe,userId]);
 
 	useEffect(()=>{
 		if(!workspaceReady||!workspaceKey)return;

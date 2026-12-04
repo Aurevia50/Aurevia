@@ -1199,6 +1199,9 @@ test('authenticated home market uses REAL provider candles and keeps account nav
 	await expect(timeframeControls.getByRole('button',{name:'3m'})).toHaveAttribute('aria-pressed','true');
 	await expect.poll(()=>requestedChartTimeframes).toContain('3m');
 
+	await page.reload();
+	await expect(page.getByRole('group',{name:'Chart timeframe'}).getByRole('button',{name:'1m',exact:true})).toHaveAttribute('aria-pressed','true');
+
 	await page.setViewportSize({width:390,height:844});
 	expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'market chart should not cause horizontal overflow on mobile').toBe(true);
 	await page.locator('.site-nav-user-shell .brand').click();
@@ -2235,7 +2238,7 @@ test('an unconfirmed trade cannot be submitted again before checking order histo
 	expect(submitCount).toBe(1);
 });
 
-test('trade chart restores its device-specific timeframe and display preferences after refresh',async({page})=>{
+test('trade chart starts at 1m after refresh while restoring display preferences',async({page})=>{
 	await loginAs(page,fixture('USER_EMAIL'),fixture('USER_PASSWORD'));
 	await page.goto('/trade');
 	await waitForStartup(page);
@@ -2249,6 +2252,8 @@ test('trade chart restores its device-specific timeframe and display preferences
 
 	await page.reload();
 	await waitForStartup(page);
+	await expect(page.getByRole('button',{name:'1m',exact:true})).toHaveAttribute('aria-pressed','true');
+	await page.getByRole('button',{name:'15m',exact:true}).click();
 	await expect(page.getByRole('button',{name:'15m',exact:true})).toHaveAttribute('aria-pressed','true');
 	await page.getByRole('button',{name:'Settings'}).click();
 	await expect(page.getByRole('checkbox',{name:'Show volume'})).not.toBeChecked();
