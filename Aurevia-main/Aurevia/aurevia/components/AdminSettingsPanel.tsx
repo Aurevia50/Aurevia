@@ -1,6 +1,6 @@
 'use client';
 
-import {FormEvent,useEffect,useState} from 'react';
+import {FormEvent,useEffect,useRef,useState} from 'react';
 import {RefreshCw,Save} from 'lucide-react';
 import {useSession} from 'next-auth/react';
 import ProfileAvatar,{notifyProfileAvatarUpdated} from '@/components/ProfileAvatar';
@@ -20,6 +20,8 @@ export default function AdminSettingsPanel(){
 	const [tier2Boost,setTier2Boost]=useState('0');
 	const [tier3Boost,setTier3Boost]=useState('0');
 	const [avatarFile,setAvatarFile]=useState<File|null>(null);
+	const [avatarPreviewUrl,setAvatarPreviewUrl]=useState('');
+	const avatarPreviewRef=useRef('');
 	const [avatarSaving,setAvatarSaving]=useState(false);
 	const {data:session}=useSession();
 
@@ -36,7 +38,18 @@ export default function AdminSettingsPanel(){
 		finally{setLoading(false)}
 	}
 
-	useEffect(()=>{void load()},[]);
+	useEffect(()=>{
+		void load();
+		return()=>{if(avatarPreviewRef.current)URL.revokeObjectURL(avatarPreviewRef.current)};
+	},[]);
+
+	function selectAvatarFile(file:File|null){
+		if(avatarPreviewRef.current)URL.revokeObjectURL(avatarPreviewRef.current);
+		const previewUrl=file?URL.createObjectURL(file):'';
+		avatarPreviewRef.current=previewUrl;
+		setAvatarPreviewUrl(previewUrl);
+		setAvatarFile(file);
+	}
 
 	async function uploadAvatar(){
 		if(!avatarFile||avatarSaving)return;
@@ -46,11 +59,9 @@ export default function AdminSettingsPanel(){
 			const response=await fetch('/api/profile/avatar',{method:'POST',body});
 			const result=await response.json();
 			if(!response.ok)throw new Error(result.error||'Profile photo upload failed.');
-			const view=await fetch('/api/profile/avatar',{cache:'no-store'});
-			const avatar=await view.json();
-			if(!view.ok)throw new Error(avatar.error||'Profile photo saved but could not be loaded.');
-			notifyProfileAvatarUpdated(avatar.url);
-			setAvatarFile(null);
+			if(typeof result.url!=='string')throw new Error('Profile photo was saved, but its secure preview could not be loaded. Refresh to view it.');
+			notifyProfileAvatarUpdated(result.url);
+			selectAvatarFile(null);
 			setNotice('Administrator profile photo updated.');
 		}catch(exception){setError(exception instanceof Error?exception.message:'Profile photo upload failed.')}
 		finally{setAvatarSaving(false)}
@@ -85,7 +96,7 @@ export default function AdminSettingsPanel(){
 		<div className="account-callout mb-4"><span>REAL funding requests remain internal ledger entries. A configured BTC address is an optional display-only reference for users; it does not receive, verify, or credit cryptocurrency deposits.</span></div>
 		{notice&&<p className="mb-3 text-sm text-profit" role="status">{notice}</p>}{error&&<p className="mb-3 text-sm text-loss" role="alert">{error}</p>}
 		<section className="account-panel card mb-4 p-5"><div className="account-panel-title"><div><h2>Administrator profile</h2><p className="account-panel-subtitle">Your photo is stored privately and stays on your profile until you replace it.</p></div></div>
-			<div className="mt-4 flex flex-wrap items-center gap-4"><ProfileAvatar className="admin-settings-avatar" size={72} alt="Administrator profile photo"/><div className="grid gap-2"><strong>{session?.user?.name||session?.user?.email||'Administrator'}</strong><label className="account-label">Profile photo<input className="input mt-1" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Choose administrator profile photo" onChange={event=>setAvatarFile(event.target.files?.[0]||null)}/></label><button className="btn min-h-11 w-fit bg-white/5" type="button" disabled={!avatarFile||avatarSaving} onClick={()=>void uploadAvatar()}>{avatarSaving?'Uploading…':'Upload photo'}</button></div></div>
+			<div className="mt-4 flex flex-wrap items-center gap-4"><ProfileAvatar className="admin-settings-avatar" size={72} alt="Administrator profile photo" previewUrl={avatarPreviewUrl}/><div className="grid gap-2"><strong>{session?.user?.name||session?.user?.email||'Administrator'}</strong><label className="account-label">Profile photo<input className="input mt-1" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Choose administrator profile photo" onChange={event=>selectAvatarFile(event.target.files?.[0]||null)}/></label><button className="btn min-h-11 w-fit bg-white/5" type="button" disabled={!avatarFile||avatarSaving} onClick={()=>void uploadAvatar()}>{avatarSaving?'Uploading…':'Upload photo'}</button>{avatarPreviewUrl&&<small className="muted" role="status">Preview selected photo. Upload it to save it to your profile.</small>}</div></div>
 		</section>
 		<section className="account-panel card p-5"><div className="account-panel-title"><div><h2>Configured values</h2><p className="account-panel-subtitle">Saving a value records an administrator audit event.</p></div></div>
 			{loading?<p className="account-empty" role="status">Loading system settings…</p>:<>
