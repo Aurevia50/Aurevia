@@ -11,7 +11,8 @@ export type KycSupabaseClient = {
 };
 
 export function createKycSupabaseClient(): KycSupabaseClient {
-  const config = getServerConfiguration().kycStorage;
+  const serverConfiguration = getServerConfiguration();
+  const config = serverConfiguration.kycStorage;
   if (!config.url || !config.serviceRoleKey) {
     throw new Error(config.url?'KYC_STORAGE_KEY_CONFIGURATION_INVALID':'KYC_STORAGE_CONFIGURATION_MISSING');
   }
@@ -19,19 +20,23 @@ export function createKycSupabaseClient(): KycSupabaseClient {
     throw new Error('KYC_STORAGE_AUTHORIZATION_JWT_REQUIRED');
   }
 
-  try {
-    const parsed = new URL(config.url);
-    const isLocalHttp = parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname);
-    if ((parsed.protocol !== 'https:' && !isLocalHttp)
-      || parsed.username
-      || parsed.password
-      || parsed.pathname !== '/'
-      || parsed.search
-      || parsed.hash) {
-      throw new Error('KYC_STORAGE_URL_INVALID');
-    }
-  } catch {
+  let parsed:URL;
+  try{parsed=new URL(config.url)}
+  catch{throw new Error('KYC_STORAGE_URL_INVALID')}
+  const isLocalHttp = parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname);
+  if ((parsed.protocol !== 'https:' && !isLocalHttp)
+    || parsed.username
+    || parsed.password
+    || parsed.pathname !== '/'
+    || parsed.search
+    || parsed.hash) {
     throw new Error('KYC_STORAGE_URL_INVALID');
+  }
+  if(serverConfiguration.supabase.url){
+    let mainProjectUrl:URL;
+    try{mainProjectUrl=new URL(serverConfiguration.supabase.url)}
+    catch{throw new Error('KYC_STORAGE_URL_INVALID')}
+    if(parsed.origin===mainProjectUrl.origin)throw new Error('KYC_STORAGE_PROJECT_NOT_SEPARATE');
   }
 
   const serviceRoleKey = config.serviceRoleKey;

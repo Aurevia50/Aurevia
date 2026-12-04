@@ -345,4 +345,23 @@ describe('private Storage ownership and upload validation',()=>{
 			});
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
+
+	it('refuses KYC Storage when it shares the main Supabase project',async()=>{
+		const projectUrl='https://same-project.example.test';
+		vi.stubEnv('SUPABASE_URL',projectUrl);
+		vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+		vi.stubEnv('KYC_SUPABASE_URL',projectUrl);
+		vi.stubEnv('KYC_SUPABASE_SECRET_KEY','sb_secret_kyc-key');
+		vi.stubEnv('KYC_SUPABASE_SERVICE_ROLE_KEY',serviceRoleJwt);
+		const fetchMock=vi.fn();
+		vi.stubGlobal('fetch',fetchMock);
+		const kycKey=createPrivateObjectKey('kyc',owner,'application/pdf');
+
+		await expect(uploadPrivateObject('kyc',owner,kycKey,Buffer.from('%PDF-'),'application/pdf'))
+			.rejects.toMatchObject({
+				status:503,
+				message:expect.stringContaining('dedicated Supabase project'),
+			});
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
 });

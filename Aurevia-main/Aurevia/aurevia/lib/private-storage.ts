@@ -113,6 +113,9 @@ async function storageTarget(area:PrivateStorageArea,key:string){
 			if(error instanceof Error&&error.message==='KYC_STORAGE_AUTHORIZATION_JWT_REQUIRED'){
 				throw new PrivateStorageError('KYC Storage requires a legacy service-role JWT in KYC_SUPABASE_SERVICE_ROLE_KEY for its Authorization header. An sb_secret API key alone is not sufficient.',503);
 			}
+			if(error instanceof Error&&error.message==='KYC_STORAGE_PROJECT_NOT_SEPARATE'){
+				throw new PrivateStorageError('KYC Storage requires a dedicated Supabase project separate from SUPABASE_URL.',503);
+			}
 			throw new PrivateStorageError('KYC evidence storage URL is invalid.',503);
 		}
 	}
