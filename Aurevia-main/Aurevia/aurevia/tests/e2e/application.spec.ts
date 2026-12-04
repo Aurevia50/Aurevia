@@ -3324,47 +3324,73 @@ test('completed personal details remain read-only during the 60-day lock window'
 		await page.goto('/settings#profile');
 		await expect(page.getByRole('status').filter({hasText:'Verified profile details are locked'})).toBeVisible();
 		await expect(page.getByLabel('First name')).toBeDisabled();
+		const setupEncryption=page.getByRole('button',{name:'Set up file encryption'});
+		const recoveryInput=page.getByLabel('Recovery code');
+		const encryptionReady=page.getByRole('status').filter({hasText:'Encryption identity is active on this device'});
+		await expect.poll(async()=>await setupEncryption.isVisible()||await recoveryInput.isVisible()||await encryptionReady.isVisible()).toBe(true);
 		const avatarInput=page.getByLabel('Choose profile photo');
 		await expect(avatarInput).toBeEnabled();
 		await avatarInput.setInputFiles({name:'avatar.png',mimeType:'image/png',buffer:PNG.sync.write(new PNG({width:1,height:1}))});
-		await expect(page.getByRole('button',{name:'Upload photo'})).toBeEnabled();
+		const uploadButton=page.getByRole('button',{name:'Upload photo'});
+		if(await setupEncryption.isVisible()||await recoveryInput.isVisible()){
+			await expect(uploadButton).toBeDisabled();
+			await expect(page.getByText('Set up or recover file encryption above before uploading a photo.')).toBeVisible();
+		}
+		if(await setupEncryption.isVisible()){
+			await setupEncryption.click();
+			const recoveryCode=(await page.getByLabel('File encryption recovery code').textContent())?.trim();
+			expect(recoveryCode).toBeTruthy();
+			await page.getByLabel('Enter the recovery code to confirm you saved it').fill(recoveryCode!);
+			await page.getByRole('button',{name:'Confirm and enable encryption'}).click();
+			await expect(encryptionReady).toBeVisible();
+		}
 		const previewAvatar=page.locator('.profile-avatar img');
 		await expect(previewAvatar).toBeVisible();
 		await expect(previewAvatar).toHaveAttribute('src',/^blob:/);
 		await expect(page.getByRole('status').filter({hasText:'Preview selected photo'})).toBeVisible();
-		await page.getByRole('button',{name:'Upload photo'}).click();
-		const uploadedAvatar=page.locator('.profile-avatar img');
-		await expect(uploadedAvatar).toBeVisible();
-		await expect(uploadedAvatar).not.toHaveAttribute('src',/^blob:/);
-		await page.reload();
-		await expect(page.locator('.profile-avatar img')).toBeVisible();
-		await expect.poll(()=>uploadedAvatar.evaluate(image=>{
-			const style=getComputedStyle(image);
-			return {borderRadius:style.borderRadius,clipPath:style.clipPath,objectFit:style.objectFit};
-		})).toEqual({borderRadius:'50%',clipPath:'circle(50%)',objectFit:'cover'});
+		let avatarUploaded=false;
+		if(await encryptionReady.isVisible()){
+			await expect(uploadButton).toBeEnabled();
+			await uploadButton.click();
+			const uploadedAvatar=page.locator('.profile-avatar img');
+			await expect(uploadedAvatar).toBeVisible();
+			await expect(uploadedAvatar).not.toHaveAttribute('src',/^blob:/);
+			avatarUploaded=true;
+			await page.reload();
+			await expect(page.locator('.profile-avatar img')).toBeVisible();
+			await expect.poll(()=>uploadedAvatar.evaluate(image=>{
+				const style=getComputedStyle(image);
+				return {borderRadius:style.borderRadius,clipPath:style.clipPath,objectFit:style.objectFit};
+			})).toEqual({borderRadius:'50%',clipPath:'circle(50%)',objectFit:'cover'});
+		}else{
+			await expect(uploadButton).toBeDisabled();
+			await expect(page.getByText('Set up or recover file encryption above before uploading a photo.')).toBeVisible();
+		}
 		await expect(page.getByRole('button',{name:'Save profile'})).toBeDisabled();
 		const update=await page.request.patch('/api/profile',{data:{name:'Changed Name',country:'Test',address:'Changed address'}});
 		expect(update.status()).toBe(423);
 		expect((await update.json()).error).toContain('locked');
 		expect((await db.user.findUniqueOrThrow({where:{id:user.id},select:{name:true}})).name).toBe(user.name);
-		const topbarAvatar=page.locator('.user-topbar-identity .user-topbar-avatar img');
-		await expect(topbarAvatar).toBeVisible();
-		await expect.poll(()=>topbarAvatar.evaluate(image=>{
-			const style=getComputedStyle(image);
-			return {borderRadius:style.borderRadius,clipPath:style.clipPath,objectFit:style.objectFit};
-		})).toEqual({borderRadius:'50%',clipPath:'circle(50%)',objectFit:'cover'});
-		await page.setViewportSize({width:390,height:844});
-		await page.goto('/dashboard');
-		const mobileAvatar=page.locator('.mobile-home-avatar img');
-		await expect(mobileAvatar).toBeVisible();
-		await expect.poll(()=>mobileAvatar.evaluate(image=>{
-			const style=getComputedStyle(image);
-			return {borderRadius:style.borderRadius,clipPath:style.clipPath,objectFit:style.objectFit};
-		})).toEqual({borderRadius:'50%',clipPath:'circle(50%)',objectFit:'cover'});
-		await page.goto('/');
-		const homeAvatar=page.locator('.home-profile-link img');
-		await expect(homeAvatar).toBeVisible();
-		await expect.poll(()=>homeAvatar.evaluate(image=>getComputedStyle(image).objectFit)).toBe('cover');
+		if(avatarUploaded){
+			const topbarAvatar=page.locator('.user-topbar-identity .user-topbar-avatar img');
+			await expect(topbarAvatar).toBeVisible();
+			await expect.poll(()=>topbarAvatar.evaluate(image=>{
+				const style=getComputedStyle(image);
+				return {borderRadius:style.borderRadius,clipPath:style.clipPath,objectFit:style.objectFit};
+			})).toEqual({borderRadius:'50%',clipPath:'circle(50%)',objectFit:'cover'});
+			await page.setViewportSize({width:390,height:844});
+			await page.goto('/dashboard');
+			const mobileAvatar=page.locator('.mobile-home-avatar img');
+			await expect(mobileAvatar).toBeVisible();
+			await expect.poll(()=>mobileAvatar.evaluate(image=>{
+				const style=getComputedStyle(image);
+				return {borderRadius:style.borderRadius,clipPath:style.clipPath,objectFit:style.objectFit};
+			})).toEqual({borderRadius:'50%',clipPath:'circle(50%)',objectFit:'cover'});
+			await page.goto('/');
+			const homeAvatar=page.locator('.home-profile-link img');
+			await expect(homeAvatar).toBeVisible();
+			await expect.poll(()=>homeAvatar.evaluate(image=>getComputedStyle(image).objectFit)).toBe('cover');
+		}
 	}finally{
 		await db.user.update({where:{id:user.id},data:{kycStatus:user.kycStatus,verifiedAt:user.verifiedAt,profileDetailsLastEditedAt:user.profileDetailsLastEditedAt}});
 	}

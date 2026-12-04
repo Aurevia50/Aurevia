@@ -49,7 +49,7 @@ export async function POST(request:Request){
    const position=await db.position.findUnique({where:{id:positionId},include:{instrument:true}});
    if(!position||position.userId!==user.id||position.status!=='OPEN')throw new Error('POSITION_NOT_FOUND');
    if(position.providerName===LEGACY_EXTERNAL_PROVIDER)throw new Error('PROVIDER_POSITION_REQUIRES_PROVIDER_ORDER');
-   validatedQuote=await resolveExecutionQuote(position.instrument.symbol,'SELL');
+   validatedQuote=await resolveExecutionQuote(position.instrument.symbol);
   }
   const closed=await db.$transaction(tx=>closeSimulatedPositionTx(tx,user.id,positionId,user.id,currentUser.accountMode,validatedQuote),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,maxWait:5_000,timeout:15_000});
   return NextResponse.json(jsonSafe(closed));

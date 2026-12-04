@@ -7,7 +7,7 @@ import {getEncryptionPrivateKey,storeEncryptionPrivateKey} from '@/lib/browser-e
 type StoredIdentity=EncryptionIdentityRecord&{id:string};
 type Stage='loading'|'unregistered'|'recovery-required'|'ready'|'confirm-recovery';
 
-export default function FileEncryptionEnrollment({userId}:{userId:string}){
+export default function FileEncryptionEnrollment({userId,onReadyChange}:{userId:string;onReadyChange?:(ready:boolean)=>void}){
 	const [stage,setStage]=useState<Stage>('loading');
 	const [identity,setIdentity]=useState<StoredIdentity|null>(null);
 	const [pendingIdentity,setPendingIdentity]=useState<Awaited<ReturnType<typeof createEncryptionIdentity>>|null>(null);
@@ -35,6 +35,7 @@ export default function FileEncryptionEnrollment({userId}:{userId:string}){
 	},[userId]);
 
 	useEffect(()=>{void loadIdentity()},[loadIdentity]);
+	useEffect(()=>{onReadyChange?.(stage==='ready')},[onReadyChange,stage]);
 
 	async function beginEnrollment(){
 		if(busy)return;

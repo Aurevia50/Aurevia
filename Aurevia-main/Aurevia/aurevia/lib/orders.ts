@@ -8,37 +8,22 @@ import {assertFreshQuote,assertMinimumUsdNotional,assertSellableQuantity,average
 import {getDemoAiConfig} from '@/lib/demo-ai-config';
 import {availableWalletAmount,getRealWalletReservations,lockRealWalletCurrencies,roundWalletAmount} from '@/lib/real-wallet-reservations';
 import {LEGACY_EXTERNAL_PROVIDER} from '@/lib/bitcoin-funding';
-import {getServerConfiguration} from '@/lib/config/env';
-import {getFreeMarketTopOfBook} from '@/lib/free-market-quotes';
-import {getMarketAssetForTradingSymbol} from '@/lib/live-market';
 
 export type PlaceOrderInput={instrumentId:string;side:OrderSide;type:OrderType;quantity:number;price?:number;stopPrice?:number;expectedPrice:number;observedAt:string};
 
 export type ValidatedExecutionQuote={price:number;updatedAt:string};
 
-/** Resolve a fresh quote for Aurevia's internal simulated execution. */
-export async function resolveExecutionQuote(symbol:string,side?:OrderSide):Promise<ValidatedExecutionQuote>{
- const asset=getMarketAssetForTradingSymbol(symbol);
- if(!asset)throw new Error('MARKET_QUOTE_UNAVAILABLE');
- const configuration=getServerConfiguration();
- let book;
- try{
-  book=await getFreeMarketTopOfBook(asset,{
-   binanceApiKey:configuration.marketData.binanceApiKey,
-   massiveApiKey:configuration.marketData.massiveApiKey,
-   massiveApiBaseUrl:configuration.marketData.massiveApiBaseUrl,
-  });
- }catch{
-  throw new Error('MARKET_QUOTE_UNAVAILABLE');
- }
- if(!book||book.isStale)throw new Error('MARKET_QUOTE_UNAVAILABLE');
- assertFreshQuote(book.updatedAt);
- if(!Number.isFinite(book.bid)||!Number.isFinite(book.ask)||book.bid<=0||book.ask<=0||book.bid>book.ask){
-  throw new Error('MARKET_QUOTE_UNAVAILABLE');
- }
- const price=side===OrderSide.BUY?book.ask:side===OrderSide.SELL?book.bid:(book.bid+book.ask)/2;
- if(!Number.isFinite(price)||price===null||price===undefined||price<=0)throw new Error('MARKET_QUOTE_UNAVAILABLE');
- return {price,updatedAt:book.updatedAt};
+/** Resolve the current internal exchange mark used by simulated execution. */
+export async function resolveExecutionQuote(symbol:string):Promise<ValidatedExecutionQuote>{
+ const instrument=await db.instrument.findUnique({
+  where:{symbol},
+  select:{enabled:true,price:true,updatedAt:true},
+ });
+ if(!instrument?.enabled)throw new Error('MARKET_QUOTE_UNAVAILABLE');
+ assertFreshQuote(instrument.updatedAt);
+ const price=Number(instrument.price);
+ if(!Number.isFinite(price)||price<=0)throw new Error('MARKET_QUOTE_UNAVAILABLE');
+ return {price,updatedAt:instrument.updatedAt.toISOString()};
 }
 
 function executable(type:OrderType,side:OrderSide,market:number,price?:number,stopPrice?:number){
@@ -264,7 +249,7 @@ export async function placeRealOrder(userId:string,input:PlaceOrderInput,idempot
  assertFreshQuote(input.observedAt);
  const instrumentForQuote=await db.instrument.findUnique({where:{id:input.instrumentId},select:{symbol:true}});
  if(!instrumentForQuote)throw new Error('INSTRUMENT_UNAVAILABLE');
- const quote=options.validatedQuote??await resolveExecutionQuote(instrumentForQuote.symbol,input.side);
+ const quote=options.validatedQuote??await resolveExecutionQuote(instrumentForQuote.symbol);
  assertFreshQuote(quote.updatedAt);
  if(options.requireExpectedPriceMatch){
   if(!new Prisma.Decimal(input.expectedPrice).equals(new Prisma.Decimal(quote.price)))throw new Error('STALE_MARKET_QUOTE');
@@ -320,7 +305,7 @@ export async function placeRealOrder(userId:string,input:PlaceOrderInput,idempot
    newState:OrderStatus.OPEN,accountMode:AccountMode.REAL,simulated:true,executionProvider:'AUREVIA_INTERNAL',
    instrument:instrument.symbol,baseAsset,settlementCurrency,side:input.side,type:input.type,
    quantity:order.quantity.toString(),expectedPrice:input.expectedPrice,observedAt:input.observedAt,
-   providerQuote:quote.price,providerTimestamp:quote.updatedAt,
+   internalExchangePrice:quote.price,internalExchangeTimestamp:quote.updatedAt,
    reservedAmount:reservedAmount?.toString()??null,reservationCurrency:input.side===OrderSide.BUY?settlementCurrency:baseAsset,
   }}});
   await createNotification(tx,{userId,type:NotificationType.TRADE,title:'REAL simulated order submitted',message:`Your ${input.side.toLowerCase()} ${input.type.toLowerCase()} order for ${instrument.symbol} was submitted to Aurevia's internal simulated trading engine. No external exchange order will be placed.`,dedupeKey:`real-order:${order.id}:submitted`,relatedEntity:'ORDER',relatedId:order.id,actionUrl:'/orders'});
@@ -359,7 +344,7 @@ export async function closeSimulatedPositionTx(tx:Prisma.TransactionClient,userI
    if(previousRealClose.userId!==userId||previousRealClose.accountMode!==AccountMode.REAL||previousRealClose.providerName)throw new Error('IDEMPOTENCY_KEY_REUSED');
    return tx.position.findUniqueOrThrow({where:{id:positionId}});
   }
-  const quote=validatedQuote??await resolveExecutionQuote(position.instrument.symbol,OrderSide.SELL);
+  const quote=validatedQuote??await resolveExecutionQuote(position.instrument.symbol);
   const settlementCurrency=(position.settlementCurrency||position.instrument.quoteAsset).trim().toUpperCase();
   const closingOrder=await tx.order.create({data:{
    userId,instrumentId:position.instrumentId,accountMode:AccountMode.REAL,side:OrderSide.SELL,type:OrderType.MARKET,
@@ -369,7 +354,7 @@ export async function closeSimulatedPositionTx(tx:Prisma.TransactionClient,userI
   const closed=await tx.position.findUniqueOrThrow({where:{id:position.id}});
   await tx.auditLog.create({data:{actorId,action:`REAL_SIMULATED_POSITION_${actorId===userId?'CLOSED':'ADMIN_CLOSED'}`,entity:'POSITION',entityId:position.id,metadata:{
    accountMode:AccountMode.REAL,simulated:true,symbol:position.instrument.symbol,quantity:position.quantity.toString(),
-   exitPrice:quote.price.toString(),providerTimestamp:quote.updatedAt,settlementCurrency,closingOrderId:closingOrder.id,
+   exitPrice:quote.price.toString(),internalExchangeTimestamp:quote.updatedAt,settlementCurrency,closingOrderId:closingOrder.id,
   }}});
   return closed;
  }
@@ -476,7 +461,7 @@ export async function processOpenOrders(){
    let quoteTimestamp:string|undefined;
    if(o.accountMode===AccountMode.REAL){
     try{
-     const quote=await resolveExecutionQuote(o.instrument.symbol,o.side);
+     const quote=await resolveExecutionQuote(o.instrument.symbol);
      p=quote.price;
      quoteTimestamp=quote.updatedAt;
     }catch{
